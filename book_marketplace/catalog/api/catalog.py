@@ -1711,6 +1711,23 @@ def pakistan_locations(parent=None, location_type=None):
 ATTR_ORDER = ["ناشر", "ایڈیشن", "لائن", "حصہ", "جلد نمبر", "سورت یا پارہ", "ترجمہ", "خصوصیت", "کاغذ", "جلد"]
 
 
+KIND_ATTR = "قسم"
+
+
+def quran_kind(text):
+    """What a Quran edition is, from its title: a full Quran, a set of paras, one para, or a surah (or a set of surahs)."""
+    t = (text or "").lower()
+    tr = " (ترجمہ)" if re.search(r"ترجمہ|مترجم|translat|tarjum", t) else ""
+    if re.search(r"سیٹ|\bset\b|پارے|سہ ?پارہ|پنج ?پارہ|پانچ پارے|(دو|تین|چار|پانچ|چھ|سات|آٹھ|نو|دس|پندرہ|بیس|تیس)\s*پارہ"
+                 r"|\d+\s*(to|تا)\s*\d+\s*(پارہ|para)|(پارہ|para|parah)\s*\d+\s*(to|تا)\s*\d+", t):
+        return "پاروں کا سیٹ" + tr
+    if re.search(r"پارہ|سپارہ|\bpara|parah|juz", t):
+        return "پارہ" + tr
+    if re.search(r"پنج ?سورہ|سورتیں|سورۃ|سورہ|سورت|یٰس|یس شریف|\bsurah|\byaseen|yasin", t):
+        return "سورت / سورتیں" + tr
+    return "مکمل قرآن" + tr
+
+
 @frappe.whitelist(allow_guest=True)
 def variant_comparison(book):
     """Every variant of an item side by side: its attributes, the publisher's own title, and each published shop's
@@ -1759,10 +1776,19 @@ def variant_comparison(book):
             "price": pv["net_price"], "list_price": pv["list_price"], "discount_percent": pv["discount_percent"],
             "article_code": it.article_code or "", "in_stock": stock.get(it.business_profile, 0) > 0})
     rows = []
+    is_quran = book == QURAN_ITEM
+    if is_quran and KIND_ATTR not in attributes:
+        attributes = [KIND_ATTR] + attributes
     for v in variants:
         offs = sorted(offers.get(v.variant_name, []), key=lambda o: (o["price"] is None or not o["price"], o["price"] or 0))
         prices = [o["price"] for o in offs if o["price"]]
-        rows.append({"variant": v.variant_name, "title": v.variant_name_urdu or "", "attributes": by.get(v.variant_key, {}),
+        attrs = dict(by.get(v.variant_key, {}))
+        if is_quran:
+            attrs[KIND_ATTR] = quran_kind(" ".join([v.variant_name_urdu or "", attrs.get("ایڈیشن", "")]))
+        # the article number is the edition's identity: the publisher's own code first, else any shop's
+        own = [o["article_code"] for o in offs if o["article_code"] and o["business_name"] == attrs.get("ناشر")]
+        code = (own or [o["article_code"] for o in offs if o["article_code"]] or [""])[0]
+        rows.append({"variant": v.variant_name, "title": v.variant_name_urdu or "", "attributes": attrs, "code": code,
                      "offers": offs, "min_price": min(prices) if prices else None})
     loose = offers.get("", [])
     if loose:
