@@ -122,6 +122,22 @@ def _norm_author(author):
     return re.sub(r"\s+", " ", a).strip()
 
 
+QURAN_ITEM = "قرآن کریم"
+
+
+def _quran_translations(fields, with_publisher):
+    """Translations and tafsir of the Quran: books classed so, or whose title says so. Books at a shop first."""
+    names = set(frappe.get_all("BookClassification", filters={"parenttype": "Book",
+                "category": ["in", ["تفاسیر", "ترجمہ کے ساتھ قرآن"]]}, pluck="parent", limit_page_length=0))
+    names |= {r[0] for r in frappe.db.sql("""select name from tabBook where global_visibility=1 and
+        (title like '%%تفسیر%%' or title like '%%ترجمہ قرآن%%' or title like '%%قرآن%%ترجمہ%%' or title like '%%ترجمۂ قرآن%%')""")}
+    names.discard(QURAN_ITEM)
+    if not names:
+        return []
+    rows = frappe.get_all("Book", filters={"name": ["in", list(names)], "global_visibility": 1}, fields=fields, limit_page_length=0)
+    return sorted(with_publisher(rows), key=lambda r: (not r["listed"], r["title"] or ""))[:60]
+
+
 def _related_books(book):
     """For the book page: the text it explains, its commentaries (شروحات), and the same text from other publishers."""
     fields = ["name", "title", "author", "language", "set_mrp", "publisher", "cover_image"]
@@ -220,9 +236,17 @@ def _related_books(book):
         from_shops.append({"business_profile": prof, "slug": st.slug, "store_name": st.store_name, "city": st.city or "",
                            "total": len(names), "books": rows})
     publisher_label = frappe.db.get_value("BusinessProfile", book.publisher, "business_name") if book.publisher else ""
+    shelves = _shelves(book, fields, with_publisher, from_shops)
+    if book.name == QURAN_ITEM:
+        # the Quran page shows only its own editions (the variant table) and its translations and tafsir
+        related, reason = _quran_translations(fields, with_publisher), "ترجمہ و تفسیر"
+        from_publisher, from_shops = [], []
+        # the page shows its rows as shelves: one shelf, the translations and tafsir
+        shelves = [{"kind": "subject", "label": "قرآن کریم کے تراجم و تفاسیر", "ref": "تفاسیر", "ref_type": "Subject",
+                    "total": len(related), "books": related[:24]}] if related else []
     return {"text_of": text, "commentaries": commentaries, "editions": editions, "related": related, "related_by": reason,
             "classifications": holder[0]["classifications"], "from_publisher": from_publisher, "from_shops": from_shops,
-            "shelves": _shelves(book, fields, with_publisher, from_shops),
+            "shelves": shelves,
             "publisher_label": publisher_label or ""}
 
 
