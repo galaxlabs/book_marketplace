@@ -1714,6 +1714,36 @@ ATTR_ORDER = ["ناشر", "ایڈیشن", "لائن", "حصہ", "جلد نمبر
 KIND_ATTR = "قسم"
 
 
+BINDING_ATTR, COLOUR_ATTR, TRANSLATION_ATTR = "جلد", "رنگ", "ترجمہ"
+_BINDINGS = [(r"زپ|zip", "زپ کور"), (r"چمڑ|leather", "چمڑے کی جلد"), (r"فر کور|fur|furr", "فر کور"),
+             (r"شنیل|velvet|valvet|shaneel", "شنیل / ویلوٹ"), (r"گولڈن|golden|gold", "گولڈن"), (r"فوم|foam", "فوم"),
+             (r"پن کارڈ|pin card|کارڈ کور|card", "پن کارڈ"), (r"لیمی ?نیشن|lamination|lemination", "لیمینیشن"),
+             (r"ریگزین|raxine|rexine", "ریگزین"), (r"مجلد|hard", "مجلد"), (r"گم بائنڈنگ|gum", "گم بائنڈنگ")]
+
+
+def quran_binding(text):
+    """The binding named in an edition's title (the first that fits, most specific first)."""
+    t = (text or "").lower()
+    return next((name for pat, name in _BINDINGS if re.search(pat, t)), "")
+
+
+def quran_colours(text):
+    """«2 رنگ», «4 رنگ»…; «دو رنگہ» counts as 2, «رنگین» as coloured."""
+    t = (text or "").translate(_URDU_DIGITS)
+    m = re.search(r"(\d)\s*رنگ|(\d)\s*(?:colou?r|clr)", t, re.I)
+    if m:
+        return f"{m.group(1) or m.group(2)} رنگ"
+    if re.search(r"دو ?رنگہ", t):
+        return "2 رنگ"
+    if re.search(r"رنگین|colou?red|tajweed|تجوید", t, re.I):
+        return "رنگین"
+    return ""
+
+
+def quran_translation(text):
+    return "مترجم" if re.search(r"ترجمہ|مترجم|متر جم|translat|tarjum|kanz", text or "", re.I) else "صرف عربی"
+
+
 PART_ATTR = "پارہ / سورت"
 SIZE_ATTR = "سائز"
 _URDU_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
@@ -1825,7 +1855,8 @@ def variant_comparison(book):
     is_quran = book == QURAN_ITEM
     if is_quran:
         # a Quran is compared only with the same kind: kind, part (para / surah), lines and size
-        attributes = [KIND_ATTR, PART_ATTR, "لائن", SIZE_ATTR] + [x for x in attributes if x not in (KIND_ATTR, PART_ATTR, "لائن", SIZE_ATTR)]
+        lead = [KIND_ATTR, PART_ATTR, "لائن", SIZE_ATTR, TRANSLATION_ATTR, BINDING_ATTR, COLOUR_ATTR]
+        attributes = lead + [x for x in attributes if x not in lead]
     for v in variants:
         offs = sorted(offers.get(v.variant_name, []), key=lambda o: (o["price"] is None or not o["price"], o["price"] or 0))
         prices = [o["price"] for o in offs if o["price"]]
@@ -1842,6 +1873,10 @@ def variant_comparison(book):
             elif part.startswith("پارہ ") or part.startswith("سہ پارہ") or part.startswith("30 پارے"):
                 attrs[KIND_ATTR] = "پاروں کا سیٹ" + (" (ترجمہ)" if "ترجمہ" in attrs[KIND_ATTR] else "")
             attrs[SIZE_ATTR] = quran_size(text)
+            # within a group, these tell the editions apart (and filter them)
+            attrs[TRANSLATION_ATTR] = quran_translation(text)
+            attrs[BINDING_ATTR] = attrs.get(BINDING_ATTR) or quran_binding(text)
+            attrs[COLOUR_ATTR] = quran_colours(text)
             if not attrs.get("لائن"):
                 ln = _LINES.search(text.translate(_URDU_DIGITS))
                 attrs["لائن"] = f"{ln.group(1)} لائن" if ln else ""
