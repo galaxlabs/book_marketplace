@@ -533,11 +533,20 @@ def add_many_to_catalog(profile_id, items):
         if not book_id or not frappe.db.exists("Book", book_id):
             skipped.append({"book": book_id, "reason": "not found"})
             continue
-        if frappe.db.exists("Business Catalog Item", {"business_profile": profile_id, "book": book_id}):
+        variant = it.get("variant_name") or None
+        if variant and not frappe.db.exists("BookVariant", {"variant_name": variant, "parent": book_id}):
+            skipped.append({"book": book_id, "reason": "edition not found"})
+            continue
+        # one offer per edition: the same book in another edition is a separate offer
+        same = {"business_profile": profile_id, "book": book_id}
+        if variant:
+            same["variant_name"] = variant
+        if frappe.db.exists("Business Catalog Item", same):
             skipped.append({"book": book_id, "reason": "already in catalog"})
             continue
         doc = frappe.get_doc(_catalog_row(profile_id, book_id, it.get("selling_price"), it.get("trade_price"),
                                           it.get("discount_percent"), it.get("shelf"), it.get("storage_place")))
+        doc.variant_name = variant
         doc.insert(ignore_permissions=True)
         added.append(book_id)
     return {"added": len(added), "skipped": skipped}
@@ -550,8 +559,10 @@ def list_publishers():
     pubs = frappe.get_all("BusinessProfile", filters={"profile_type": "Publisher", "status": "Approved"},
                           fields=["name", "business_name", "city", "default_discount_percent"],
                           order_by="business_name asc")
-    counts = dict(frappe.db.sql("""select publisher, count(*) from `tabBook`
-        where global_visibility = 1 and ifnull(publisher, '') != '' group by publisher"""))
+    # a publisher's books are its own active offers (each edition counts), not Book.publisher (empty on most books)
+    counts = dict(frappe.db.sql("""select o.business_profile, count(*) from `tabBusiness Catalog Item` o
+        join `tabBook` b on b.name = o.book and b.global_visibility = 1
+        where o.is_active = 1 group by o.business_profile"""))
     out = []
     for p in pubs:
         n = counts.get(p.name, 0)
@@ -564,8 +575,9 @@ def list_publishers():
 
 @frappe.whitelist()
 def publisher_books(profile_id, publishers, text=None, limit=50, offset=0, available_only=0):
-    """Books of one or more publishers, for a shop to tick and add.
-    Each row has the publisher's general price, its discount and trade price, and whether the shop already has it."""
+    """Books of one or more publishers, for a shop to tick and add: each publisher's own active offers, one row per
+    edition (an edition shows its own title and article number). Each row has the publisher's general price, its
+    discount and trade price, and whether the shop already has that edition."""
     if isinstance(publishers, str):
         publishers = frappe.parse_json(publishers) if publishers.strip().startswith("[") else [publishers]
     publishers = [p for p in (publishers or []) if p]
@@ -573,52 +585,56 @@ def publisher_books(profile_id, publishers, text=None, limit=50, offset=0, avail
         return {"books": [], "total": 0}
     limit = min(frappe.utils.cint(limit) or 50, 200)
     offset = frappe.utils.cint(offset)
-    # Every visible book of the chosen publishers (the publisher's own catalog rows are not needed).
-    filters = {"publisher": ["in", publishers], "global_visibility": 1}
+    offers = frappe.get_all("Business Catalog Item", filters={"business_profile": ["in", publishers], "is_active": 1},
+                            fields=["business_profile", "book", "variant_name", "article_code", "selling_price",
+                                    "discount_percent", "trade_price"], limit_page_length=0)
+    book_ids = list({o.book for o in offers})
+    books = {b.name: b for b in frappe.get_all(
+        "Book", filters={"name": ["in", book_ids or [""]], "global_visibility": 1},
+        fields=["name", "title", "author", "set_mrp", "trade_price", "own_discount", "discount_percent",
+                "availability", "language", "binding", "is_discontinued"], limit_page_length=0)}
+    vtitles = {v.variant_name: v.variant_name_urdu for v in frappe.get_all(
+        "BookVariant", filters={"variant_name": ["in", [o.variant_name for o in offers if o.variant_name] or [""]]},
+        fields=["variant_name", "variant_name_urdu"], limit_page_length=0)}
+    held = None
     if frappe.utils.cint(available_only):
         # only the books this shop itself holds in stock (Available, quantity above zero)
         held = {}
         for row in frappe.get_all("StockLedger", filters={"business_profile": profile_id, "state": "Available"},
                                   fields=["book", "quantity"], limit_page_length=0):
             held[row.book] = held.get(row.book, 0) + float(row.quantity or 0)
-        in_stock = [b for b, q in held.items() if q > 0]
-        filters["name"] = ["in", in_stock or [""]]
-    or_filters = _offer_text_filter(text) if text else None
-    total = len(frappe.get_all("Book", filters=filters, or_filters=or_filters, pluck="name", limit_page_length=0))
-    books = frappe.get_all(
-        "Book", filters=filters, or_filters=or_filters,
-        fields=["name", "title", "author", "publisher", "set_mrp", "trade_price", "own_discount",
-                "discount_percent", "availability", "language", "binding", "is_discontinued"],
-        order_by="title asc", limit_start=offset, limit_page_length=limit,
-    )
-    have = set(frappe.get_all("Business Catalog Item", filters={"business_profile": profile_id,
-                                                              "book": ["in", [b.name for b in books] or [""]]},
-                              pluck="book"))
+    needle = (text or "").strip().lower()
     names = {p.name: p.business_name for p in frappe.get_all(
         "BusinessProfile", filters={"name": ["in", publishers]}, fields=["name", "business_name"])}
-    cache = {}
-    # The price shown is the publisher's own price (the one its public store shows): its catalog row's price,
-    # discount and trade price, else the book's MRP and the publisher's discount.
-    own_rows = {(r.business_profile, r.book): r for r in frappe.get_all(
-        "Business Catalog Item",
-        filters={"business_profile": ["in", publishers], "book": ["in", [b.name for b in books] or [""]]},
-        fields=["business_profile", "book", "selling_price", "discount_percent", "trade_price"], limit_page_length=0)}
-    rows = []
-    for b in books:
-        own = own_rows.get((b.publisher, b.name))
-        list_price = (own.selling_price if own else None) or b.set_mrp
-        d = (own.discount_percent if own else None) or publisher_discount(book=b, _cache=cache)
-        trade = (own.trade_price if own else None) or b.trade_price
+    have = {(r.book, r.variant_name or "") for r in frappe.get_all(
+        "Business Catalog Item", filters={"business_profile": profile_id, "book": ["in", book_ids or [""]]},
+        fields=["book", "variant_name"], limit_page_length=0)}
+    cache, rows = {}, []
+    for o in offers:
+        b = books.get(o.book)
+        if not b:
+            continue
+        if held is not None and held.get(o.book, 0) <= 0:
+            continue
+        title = vtitles.get(o.variant_name) or b.title
+        if needle and not any(needle in (x or "").lower() for x in (title, b.title, b.author, o.article_code)):
+            continue
+        list_price = o.selling_price or b.set_mrp
+        d = o.discount_percent or publisher_discount(book=frappe._dict(publisher=o.business_profile), _cache=cache)
+        trade = o.trade_price or b.trade_price
         rows.append({
-            "name": b.name, "title": b.title, "author": b.author, "publisher": b.publisher,
-            "publisher_name": names.get(b.publisher, ""), "language": b.language, "binding": b.binding,
+            "key": f"{o.book}||{o.variant_name}" if o.variant_name else o.book,
+            "name": o.book, "variant_name": o.variant_name or "", "article_code": o.article_code or "",
+            "title": title, "author": b.author, "publisher": o.business_profile,
+            "publisher_name": names.get(o.business_profile, ""), "language": b.language, "binding": b.binding,
             "availability": b.availability or "Available",
             "set_mrp": list_price, "trade_price": trade,
             "publisher_discount": d, "net_price": price_view(list_price, d)["net_price"],
             "is_discontinued": frappe.utils.cint(b.is_discontinued),
-            "in_catalog": b.name in have,
+            "in_catalog": (o.book, o.variant_name or "") in have,
         })
-    return {"books": rows, "total": total}
+    rows.sort(key=lambda r: (r["title"] or "", r["article_code"]))
+    return {"books": rows[offset:offset + limit], "total": len(rows)}
 
 
 @frappe.whitelist()
