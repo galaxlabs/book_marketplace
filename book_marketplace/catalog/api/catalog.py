@@ -1714,6 +1714,52 @@ ATTR_ORDER = ["ناشر", "ایڈیشن", "لائن", "حصہ", "جلد نمبر
 KIND_ATTR = "قسم"
 
 
+PART_ATTR = "پارہ / سورت"
+SIZE_ATTR = "سائز"
+_URDU_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
+_PARA_NAMES = {"الم": 1, "المہ": 1, "سیقول": 2, "تلک الرسل": 3, "لن تنالوا": 4, "والمحصنات": 5, "قد سمع": 28,
+               "تبارک": 29, "عم": 30}
+
+
+def quran_part(text):
+    """Which part of the Quran an edition holds: «پارہ 30», «پارہ 21 تا 30», «یٰس», «پنج سورہ»… (empty for a full Quran)."""
+    t = (text or "").translate(_URDU_DIGITS)
+    m = re.search(r"پارہ\s*(\d{1,2})\s*(?:تا|to)\s*(\d{1,2})|\((\d{1,2})\s*تا\s*(\d{1,2})\)", t)
+    if m:
+        a, b = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        return f"پارہ {int(a)} تا {int(b)}"
+    if re.search(r"سہ ?پارہ", t):
+        return "سہ پارہ (28، 29، 30)"
+    if re.search(r"پارہ ورسی|علیحدہ سپارے|سپارہ سیٹ|پارہ سیٹ|تیس پارے|30 پارے", t):
+        return "30 پارے (الگ الگ)"
+    for name, n in _PARA_NAMES.items():
+        if re.search(rf"(^|[\s(]){name}\s*پارہ|پارہ\s*{name}(\s|$|[)،,])", t):
+            return f"پارہ {n}"
+    m = re.search(r"پارہ\s*(\d{1,2})(?!\d)|(\d{1,2})\s*(?:واں|ویں)?\s*پارہ", t)
+    if m and not re.search(r"سطری|لائن", t[max(0, (m.start() or 0) - 1):m.end() + 6]):
+        return f"پارہ {int(m.group(1) or m.group(2))}"
+    if re.search(r"پنج ?سورہ", t):
+        return "پنج سورہ"
+    if re.search(r"یٰس|یس شریف|سورۃ یس|سورہ یس|yaseen|yasin", t, re.I):
+        return "سورۃ یٰس"
+    m = re.search(r"سورۃ\s*([^\s(،,]+)", t)
+    if m:
+        return f"سورۃ {m.group(1)}"
+    return ""
+
+
+def quran_size(text):
+    """The page size written in an edition's title, e.g. «7.5×10» (smaller side first, so 10×7.5 is the same size)."""
+    m = re.search(r"(\d{1,2}(?:\.\d)?)\s*[×xX*]\s*(\d{1,2}(?:\.\d)?)", (text or "").translate(_URDU_DIGITS))
+    if not m:
+        return ""
+    a, b = sorted([float(m.group(1)), float(m.group(2))])
+    f = lambda v: str(int(v)) if v == int(v) else str(v)
+    return f"{f(a)}×{f(b)}"
+
+
+
+
 def quran_kind(text):
     """What a Quran edition is, from its title: a full Quran, a set of paras, one para, or a surah (or a set of surahs)."""
     t = (text or "").lower()
@@ -1777,19 +1823,36 @@ def variant_comparison(book):
             "article_code": it.article_code or "", "in_stock": stock.get(it.business_profile, 0) > 0})
     rows = []
     is_quran = book == QURAN_ITEM
-    if is_quran and KIND_ATTR not in attributes:
-        attributes = [KIND_ATTR] + attributes
+    if is_quran:
+        # a Quran is compared only with the same kind: kind, part (para / surah), lines and size
+        attributes = [KIND_ATTR, PART_ATTR, "لائن", SIZE_ATTR] + [x for x in attributes if x not in (KIND_ATTR, PART_ATTR, "لائن", SIZE_ATTR)]
     for v in variants:
         offs = sorted(offers.get(v.variant_name, []), key=lambda o: (o["price"] is None or not o["price"], o["price"] or 0))
         prices = [o["price"] for o in offs if o["price"]]
         attrs = dict(by.get(v.variant_key, {}))
+        group = ""
         if is_quran:
-            attrs[KIND_ATTR] = quran_kind(" ".join([v.variant_name_urdu or "", attrs.get("ایڈیشن", "")]))
+            text = " ".join([v.variant_name_urdu or "", attrs.get("ایڈیشن", "")])
+            attrs[KIND_ATTR] = quran_kind(text)
+            attrs[PART_ATTR] = quran_part(text)
+            part = attrs[PART_ATTR]
+            # the part decides one para or a set, so the kind and the part never disagree
+            if part.startswith("پارہ ") and " تا " not in part:
+                attrs[KIND_ATTR] = "پارہ" + (" (ترجمہ)" if "ترجمہ" in attrs[KIND_ATTR] else "")
+            elif part.startswith("پارہ ") or part.startswith("سہ پارہ") or part.startswith("30 پارے"):
+                attrs[KIND_ATTR] = "پاروں کا سیٹ" + (" (ترجمہ)" if "ترجمہ" in attrs[KIND_ATTR] else "")
+            attrs[SIZE_ATTR] = quran_size(text)
+            if not attrs.get("لائن"):
+                ln = _LINES.search(text.translate(_URDU_DIGITS))
+                attrs["لائن"] = f"{ln.group(1)} لائن" if ln else ""
+            group = "|".join([attrs[KIND_ATTR].replace(" (ترجمہ)", ""), attrs[PART_ATTR], attrs["لائن"], attrs[SIZE_ATTR]])
         # the article number is the edition's identity: the publisher's own code first, else any shop's
         own = [o["article_code"] for o in offs if o["article_code"] and o["business_name"] == attrs.get("ناشر")]
         code = (own or [o["article_code"] for o in offs if o["article_code"]] or [""])[0]
+        if is_quran and not offs:
+            continue  # only editions some company actually offers
         rows.append({"variant": v.variant_name, "title": v.variant_name_urdu or "", "attributes": attrs, "code": code,
-                     "offers": offs, "min_price": min(prices) if prices else None})
+                     "group": group, "offers": offs, "min_price": min(prices) if prices else None})
     loose = offers.get("", [])
     if loose:
         prices = [o["price"] for o in loose if o["price"]]
