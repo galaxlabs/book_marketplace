@@ -36,6 +36,14 @@
   "address",
   "city",
   "country",
+  "social_section",
+  "whatsapp",
+  "website",
+  "facebook",
+  "social_col",
+  "instagram",
+  "youtube",
+  "tiktok",
   "approval_section",
   "approved_by",
   "approved_on",
@@ -225,6 +233,46 @@
    "options": "Country"
   },
   {
+   "fieldname": "social_section",
+   "fieldtype": "Section Break",
+   "label": "Social Links"
+  },
+  {
+   "fieldname": "whatsapp",
+   "fieldtype": "Data",
+   "label": "WhatsApp Number",
+   "description": "The number buyers and shops can message, for example 03001234567"
+  },
+  {
+   "fieldname": "website",
+   "fieldtype": "Data",
+   "label": "Website"
+  },
+  {
+   "fieldname": "facebook",
+   "fieldtype": "Data",
+   "label": "Facebook"
+  },
+  {
+   "fieldname": "social_col",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "instagram",
+   "fieldtype": "Data",
+   "label": "Instagram"
+  },
+  {
+   "fieldname": "youtube",
+   "fieldtype": "Data",
+   "label": "YouTube"
+  },
+  {
+   "fieldname": "tiktok",
+   "fieldtype": "Data",
+   "label": "TikTok"
+  },
+  {
    "fieldname": "approval_section",
    "fieldtype": "Section Break",
    "label": "Approval"
@@ -321,7 +369,7 @@
    "link_fieldname": "seller_profile"
   }
  ],
- "modified": "2026-07-15 00:00:00",
+ "modified": "2026-11-29 22:30:00.000000",
  "modified_by": "Administrator",
  "module": "Auth",
  "name": "BusinessProfile",

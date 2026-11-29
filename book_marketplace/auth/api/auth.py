@@ -351,7 +351,8 @@ def get_my_profiles(user=None):
     if user and user != frappe.session.user:
         _assert_admin()
     target = user or frappe.session.user
-    fields = ["name", "profile_type", "business_name", "status", "logo", "banner_image", "business_description", "public_message", "phone", "email", "address", "city", "country"]
+    fields = ["name", "profile_type", "business_name", "status", "logo", "banner_image", "business_description", "public_message", "phone", "email", "address", "city", "country",
+              "whatsapp", "website", "facebook", "instagram", "youtube", "tiktok"]
     rows = frappe.get_all("BusinessProfile", filters={"user": target}, fields=fields)
     if target == frappe.session.user:
         # businesses where this account works as an active team member

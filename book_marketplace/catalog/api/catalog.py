@@ -1147,10 +1147,14 @@ def get_store_by_slug(slug):
         return None
     profile = frappe.db.get_value(
         "BusinessProfile", store.business_profile,
-        ["business_name", "profile_type", "city", "logo", "banner_image"],
+        ["business_name", "profile_type", "city", "logo", "banner_image",
+         "whatsapp", "website", "facebook", "instagram", "youtube", "tiktok"],
         as_dict=True,
     )
     store.business_name = profile.business_name if profile else ""
+    # the shop's own social links (WhatsApp, website, Facebook…), shown on its page
+    store.social = {k: profile.get(k) for k in ("whatsapp", "website", "facebook", "instagram", "youtube", "tiktok")
+                    if profile and profile.get(k)}
     store.profile_type = profile.profile_type if profile else ""
     # The business profile's logo and banner (uploaded in the business panel) show on the shop page.
     store.logo = (profile.logo if profile else "") or ""

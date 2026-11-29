@@ -4,7 +4,7 @@ from frappe.utils import flt
 
 
 BUYER_FIELDS = ["name", "user", "avatar", "full_name", "phone", "email", "default_address", "city", "country", "status"]
-SELLER_FIELDS = ["name", "user", "profile_type", "business_name", "business_name_local", "business_name_spelling", "status", "logo", "banner_image", "business_description", "public_message", "phone", "email", "address", "city", "country", "fbr_ntn"]
+SELLER_FIELDS = ["name", "user", "profile_type", "business_name", "business_name_local", "business_name_spelling", "status", "logo", "banner_image", "business_description", "public_message", "phone", "email", "address", "city", "country", "fbr_ntn", "whatsapp", "website", "facebook", "instagram", "youtube", "tiktok"]
 PAYMENT_FIELDS = ["name", "order", "buyer_profile", "seller_profile", "amount", "payment_method", "reference_no", "payment_date", "screenshot", "notes", "status", "creation"]
 
 
@@ -58,9 +58,37 @@ def update_buyer_profile(full_name=None, phone=None, email=None, default_address
     return {field: doc.get(field) for field in BUYER_FIELDS}
 
 
+def _social_value(field, value):
+    """A social link as the store page will open it: a WhatsApp number as digits (03xx… becomes 923xx…), anything
+    else as a full https:// address. An empty value clears it."""
+    import re
+    v = (value or "").strip()
+    if not v:
+        return None
+    if field == "whatsapp":
+        digits = re.sub(r"\D", "", v)
+        if digits.startswith("0") and len(digits) == 11:
+            digits = "92" + digits[1:]
+        if not 10 <= len(digits) <= 15:
+            frappe.throw(_("Write the WhatsApp number with digits, for example 03001234567."))
+        return digits
+    if len(v) > 140:
+        frappe.throw(_("The link is too long."))
+    if not re.match(r"^https?://", v, re.I):
+        v = "https://" + v.lstrip("/")
+    if not re.match(r"^https?://[^\s/$.?#].[^\s]*$", v, re.I):
+        frappe.throw(_("This does not look like a link: {0}").format(value))
+    return v
+
+
 @frappe.whitelist()
-def update_business_profile(profile_id, business_name=None, business_name_local=None, business_name_spelling=None, logo=None, banner_image=None, business_description=None, public_message=None, phone=None, email=None, address=None, city=None, country=None, fbr_ntn=None):
+def update_business_profile(profile_id, business_name=None, business_name_local=None, business_name_spelling=None, logo=None, banner_image=None, business_description=None, public_message=None, phone=None, email=None, address=None, city=None, country=None, fbr_ntn=None,
+                            whatsapp=None, website=None, facebook=None, instagram=None, youtube=None, tiktok=None):
     doc = _get_owned_business_profile(profile_id)
+    for field, value in {"whatsapp": whatsapp, "website": website, "facebook": facebook,
+                         "instagram": instagram, "youtube": youtube, "tiktok": tiktok}.items():
+        if value is not None:
+            doc.set(field, _social_value(field, value))
     if fbr_ntn is not None:
         # the tax number (NTN): printed on the letterhead whenever it is filled in
         import re
