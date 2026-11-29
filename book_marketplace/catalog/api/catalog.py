@@ -1880,7 +1880,8 @@ def variant_comparison(book):
             if not attrs.get("لائن"):
                 ln = _LINES.search(text.translate(_URDU_DIGITS))
                 attrs["لائن"] = f"{ln.group(1)} لائن" if ln else ""
-            group = "|".join([attrs[KIND_ATTR].replace(" (ترجمہ)", ""), attrs[PART_ATTR], attrs["لائن"], attrs[SIZE_ATTR]])
+            # companies are compared within the same kind, part and lines; size, binding and colours filter inside
+            group = "|".join([attrs[KIND_ATTR].replace(" (ترجمہ)", ""), attrs[PART_ATTR], attrs["لائن"]])
         # the article number is the edition's identity: the publisher's own code first, else any shop's
         own = [o["article_code"] for o in offs if o["article_code"] and o["business_name"] == attrs.get("ناشر")]
         code = (own or [o["article_code"] for o in offs if o["article_code"]] or [""])[0]
