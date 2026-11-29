@@ -1895,3 +1895,59 @@ def variant_comparison(book):
         rows.append({"variant": "", "title": "", "attributes": {}, "offers": loose, "min_price": min(prices) if prices else None})
     rows.sort(key=lambda r: (r["min_price"] is None, r["min_price"] or 0))
     return {"attributes": attributes, "rows": rows}
+
+
+# ---- a shop adds its own Quran edition (the panel's Quran form) ----
+
+QURAN_HEADS = {"مکمل قرآن": "قرآن مجید", "پارہ": "پارہ", "پاروں کا سیٹ": "پاروں کا سیٹ", "سورت / سورتیں": "سورت"}
+
+
+@frappe.whitelist()
+def quran_edition_options():
+    """The choices for the panel's Quran form, taken from the editions already listed: kinds, paras/surahs,
+    lines, sizes, bindings and colours (most used first)."""
+    import collections
+    data = variant_comparison(QURAN_ITEM)
+    out = {}
+    for attr in (KIND_ATTR, PART_ATTR, "لائن", SIZE_ATTR, BINDING_ATTR, COLOUR_ATTR):
+        c = collections.Counter((r["attributes"].get(attr) or "").replace(" (ترجمہ)", "") for r in data.get("rows", []))
+        c.pop("", None)
+        out[attr] = [v for v, _ in c.most_common()]
+    out[KIND_ATTR] = [k for k in QURAN_HEADS if k in out[KIND_ATTR]] + [k for k in QURAN_HEADS if k not in out[KIND_ATTR]]
+    return out
+
+
+@frappe.whitelist()
+def add_quran_edition(profile_id, kind, lines=None, part=None, size=None, binding=None, colours=None,
+                      translated=0, pages=None, article_code=None, selling_price=None, trade_price=None,
+                      discount_percent=None, shelf=None, storage_place=None):
+    """A shop's own Quran edition: its title is built from the form (kind, para or surah, lines, then the code,
+    size, pages, binding and colours in brackets), it becomes this shop's variant of «قرآن کریم», and the offer
+    carries its article number and price. The same edition twice is refused."""
+    from book_marketplace.auth.api.auth import _assert_profile_access
+    from book_marketplace.catalog.api import transfer
+    _assert_profile_access(profile_id, "catalog.edit")
+    if kind not in QURAN_HEADS:
+        frappe.throw(_("Choose the kind of Quran."))
+    head = QURAN_HEADS[kind] if kind == "مکمل قرآن" or not (part or "").strip() else part.strip()
+    if frappe.utils.cint(translated):
+        head += " مترجم"
+    lines = re.sub(r"\D", "", str(lines or ""))
+    if lines:
+        head += f" {lines} لائن"
+    code = (article_code or "").strip()
+    pages = re.sub(r"\D", "", str(pages or ""))
+    colours = (colours or "").strip()
+    if colours.isdigit():
+        colours += " رنگ"
+    bits = [code, (size or "").strip(), f"{pages} صفحات" if pages else "", (binding or "").strip(), colours]
+    bits = [b for b in bits if b]
+    title = (f"{head} ({'، '.join(bits)})" if bits else head)[:95]
+    variant = transfer._publisher_variant(QURAN_ITEM, profile_id, title)
+    if frappe.db.exists("Business Catalog Item", {"business_profile": profile_id, "book": QURAN_ITEM, "variant_name": variant}):
+        return {"error": "This edition is already in your catalog", "variant": variant}
+    doc = frappe.get_doc(_catalog_row(profile_id, QURAN_ITEM, selling_price, trade_price, discount_percent, shelf, storage_place or ""))
+    doc.variant_name = variant
+    doc.article_code = code or None
+    doc.insert(ignore_permissions=True)
+    return {"name": doc.name, "book": QURAN_ITEM, "variant": variant, "title": title, "status": "added"}
