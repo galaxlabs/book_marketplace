@@ -593,9 +593,11 @@ def publisher_books(profile_id, publishers, text=None, limit=50, offset=0, avail
         "Book", filters={"name": ["in", book_ids or [""]], "global_visibility": 1},
         fields=["name", "title", "author", "set_mrp", "trade_price", "own_discount", "discount_percent",
                 "availability", "language", "binding", "is_discontinued"], limit_page_length=0)}
-    vtitles = {v.variant_name: v.variant_name_urdu for v in frappe.get_all(
-        "BookVariant", filters={"variant_name": ["in", [o.variant_name for o in offers if o.variant_name] or [""]]},
-        fields=["variant_name", "variant_name_urdu"], limit_page_length=0)}
+    # an edition name repeats across books, so titles are keyed by (book, edition)
+    vtitles = {(v.parent, v.variant_name): v.variant_name_urdu for v in frappe.get_all(
+        "BookVariant", filters={"parent": ["in", book_ids or [""]],
+                                "variant_name": ["in", [o.variant_name for o in offers if o.variant_name] or [""]]},
+        fields=["parent", "variant_name", "variant_name_urdu"], limit_page_length=0)}
     held = None
     if frappe.utils.cint(available_only):
         # only the books this shop itself holds in stock (Available, quantity above zero)
@@ -616,7 +618,7 @@ def publisher_books(profile_id, publishers, text=None, limit=50, offset=0, avail
             continue
         if held is not None and held.get(o.book, 0) <= 0:
             continue
-        title = vtitles.get(o.variant_name) or b.title
+        title = vtitles.get((o.book, o.variant_name)) or b.title
         if needle and not any(needle in (x or "").lower() for x in (title, b.title, b.author, o.article_code)):
             continue
         list_price = o.selling_price or b.set_mrp
@@ -1179,7 +1181,7 @@ def get_store_by_slug(slug):
         own_variant = False
         if not is_own and book and item.get("variant_name"):
             # this publisher's own edition (its variant) of a shared item, e.g. its Quran: those copies are its own books
-            vkey = frappe.db.get_value("BookVariant", {"variant_name": item.variant_name}, "variant_key")
+            vkey = frappe.db.get_value("BookVariant", {"variant_name": item.variant_name, "parent": item.book}, "variant_key")
             own_variant = bool(vkey) and bool(frappe.db.exists("Book Variant Attribute", {
                 "parent": item.book, "variant_key": vkey, "attribute": "ناشر", "attribute_value": store.business_name}))
             is_own = own_variant
@@ -1205,7 +1207,8 @@ def get_store_by_slug(slug):
                                          book.set_mrp if book else None, item.selling_price, item.book)
             pv = price_view(general, item.discount_percent)
         # an offer on one edition (variant) shows that edition's own title, e.g. a publisher's Quran with its lines and code
-        variant_title = frappe.db.get_value("BookVariant", {"variant_name": item.variant_name}, "variant_name_urdu")             if item.get("variant_name") else None
+        # an edition name repeats across books (e.g. «عام، <publisher>»), so the book is part of the lookup
+        variant_title = frappe.db.get_value("BookVariant", {"variant_name": item.variant_name, "parent": item.book}, "variant_name_urdu")             if item.get("variant_name") else None
         catalog.append({
             "advertised": bool(item.get("is_advertised")),
             "item_name": item.name,
