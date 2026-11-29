@@ -11,13 +11,16 @@ DEFAULT = {
     "bg_from": "#065f46", "bg_to": "#022c22", "panel": "#ffffff", "text": "#022c22", "accent": "#065f46",
     "font": "sans", "qr_side": "right",
     "align": {"name": "left", "tagline": "left", "details": "left", "address": "left"},
-    "show": {"description": True, "tagline": True, "address": True, "phone": True, "email": True, "url": True},
+    "show": {"description": True, "tagline": True, "address": True, "phone": True, "email": True, "url": True, "social": True},
+    # where the QR leads: the store page (it lists every link) or one of the shop's own social links
+    "qr_target": "store",
     "qr": {
         "dark": "#022c22", "light": "#ffffff", "frame": "#065f46", "frame_width": 14, "radius": 28,
         "center": "none", "center_text": "", "logo": "", "logo_size": 22, "caption": "اسکین کریں",
     },
 }
 FONTS = ("sans", "serif", "mono")
+QR_TARGETS = ("store", "whatsapp", "website", "facebook", "instagram", "youtube", "tiktok")
 ALIGN = ("left", "center", "right")
 COLOR_KEYS = ("bg_from", "bg_to", "panel", "text", "accent")
 QR_COLORS = ("dark", "light", "frame")
@@ -73,6 +76,8 @@ def _clean(design):
     for part, value in (design.get("show") or {}).items():
         if part in out["show"]:
             out["show"][part] = bool(value)
+    if design.get("qr_target") in QR_TARGETS:
+        out["qr_target"] = design["qr_target"]
     _clean_qr(design.get("qr"), out["qr"])
     return out
 
