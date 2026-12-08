@@ -15,31 +15,158 @@
   "country",
   "language",
   "website",
-  "is_featured"
+  "is_featured",
+  "claim_status",
+  "claimed_by",
+  "claim_note",
+  "verified_by",
+  "verified_on"
  ],
  "fields": [
-  {"fieldname": "author_name", "fieldtype": "Data", "label": "Author Name", "reqd": 1, "unique": 1},
-  {"fieldname": "author_name_urdu", "fieldtype": "Data", "label": "Author Name Urdu"},
-  {"fieldname": "photo", "fieldtype": "Attach Image", "label": "Photo"},
-  {"fieldname": "introduction", "fieldtype": "Small Text", "label": "Short Introduction"},
-  {"fieldname": "biography", "fieldtype": "Text Editor", "label": "Biography"},
-  {"fieldname": "country", "fieldtype": "Link", "label": "Country", "options": "Country"},
-  {"fieldname": "language", "fieldtype": "Data", "label": "Primary Language"},
-  {"fieldname": "website", "fieldtype": "Data", "label": "Website"},
-  {"fieldname": "is_featured", "fieldtype": "Check", "label": "Featured Author"}
+  {
+   "fieldname": "author_name",
+   "fieldtype": "Data",
+   "label": "Author Name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "author_name_urdu",
+   "fieldtype": "Data",
+   "label": "Author Name Urdu"
+  },
+  {
+   "fieldname": "photo",
+   "fieldtype": "Attach Image",
+   "label": "Photo"
+  },
+  {
+   "fieldname": "introduction",
+   "fieldtype": "Small Text",
+   "label": "Short Introduction"
+  },
+  {
+   "fieldname": "biography",
+   "fieldtype": "Text Editor",
+   "label": "Biography"
+  },
+  {
+   "fieldname": "country",
+   "fieldtype": "Link",
+   "label": "Country",
+   "options": "Country"
+  },
+  {
+   "fieldname": "language",
+   "fieldtype": "Data",
+   "label": "Primary Language"
+  },
+  {
+   "fieldname": "website",
+   "fieldtype": "Data",
+   "label": "Website"
+  },
+  {
+   "fieldname": "is_featured",
+   "fieldtype": "Check",
+   "label": "Featured Author"
+  },
+  {
+   "fieldname": "claim_status",
+   "fieldtype": "Select",
+   "label": "Claim status",
+   "options": "Unclaimed\nClaimed\nVerified",
+   "default": "Unclaimed",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "claimed_by",
+   "fieldtype": "Link",
+   "label": "Claimed by (user)",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "claim_note",
+   "fieldtype": "Small Text",
+   "label": "Claim note"
+  },
+  {
+   "fieldname": "verified_by",
+   "fieldtype": "Link",
+   "label": "Verified by (publisher)",
+   "options": "BusinessProfile",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verified_on",
+   "fieldtype": "Datetime",
+   "label": "Verified on",
+   "read_only": 1
+  }
  ],
  "index_web_pages_for_search": 1,
- "links": [{"link_doctype": "Book", "link_fieldname": "author_profile"}],
+ "links": [
+  {
+   "link_doctype": "Book",
+   "link_fieldname": "author_profile"
+  }
+ ],
  "modified": "2026-07-15 00:00:00",
  "modified_by": "Administrator",
  "module": "Catalog",
  "name": "AuthorProfile",
  "owner": "Administrator",
  "permissions": [
-  {"create": 1, "delete": 1, "email": 1, "export": 1, "print": 1, "read": 1, "report": 1, "role": "System Manager", "share": 1, "write": 1},
-  {"create": 1, "delete": 0, "email": 1, "export": 1, "print": 1, "read": 1, "report": 1, "role": "Publisher", "share": 1, "write": 1},
-  {"create": 0, "delete": 0, "email": 1, "export": 0, "print": 1, "read": 1, "report": 0, "role": "Bookseller", "share": 0, "write": 0},
-  {"create": 0, "delete": 0, "email": 1, "export": 0, "print": 1, "read": 1, "report": 0, "role": "Customer", "share": 0, "write": 0}
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Publisher",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 0,
+   "print": 1,
+   "read": 1,
+   "report": 0,
+   "role": "Bookseller",
+   "share": 0,
+   "write": 0
+  },
+  {
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 0,
+   "print": 1,
+   "read": 1,
+   "report": 0,
+   "role": "Customer",
+   "share": 0,
+   "write": 0
+  }
  ],
  "sort_field": "modified",
  "sort_order": "DESC",
