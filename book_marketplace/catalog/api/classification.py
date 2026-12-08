@@ -173,6 +173,8 @@ def department_tree(lang=None):
         # an explicit order (boards, stages, darajat) comes first, in that order; the rest by name
         sibs.sort(key=lambda r: (r.sort_order or 0, r.category_name))
 
+    books_of = _book_counter(rows)
+
     def build(parent, inherited=None):
         out = []
         for r in kids.get(parent, []):
@@ -181,6 +183,7 @@ def department_tree(lang=None):
                 "name": r.name, "category_name": r.category_name,
                 "label": label(r.category_name, r.category_name_ur, lang),
                 "section": sec,
+                "books": len(books_of(r.name)),
                 "children": build(r.name, sec),
             })
         return out
@@ -188,10 +191,39 @@ def department_tree(lang=None):
     return build("")
 
 
+def _book_counter(rows):
+    """Returns books_of(name): the set of distinct books carrying this category or any descendant of it.
+    Descendants are the children (parent link) and the categories whose section is this one, as in descendants()."""
+    by_cat = {}
+    for b in frappe.get_all("BookClassification", filters={"parenttype": "Book"},
+                            fields=["parent", "category"], limit_page_length=0):
+        by_cat.setdefault(b.category, set()).add(b.parent)
+    kids = {}
+    for r in rows:
+        if r.parent_book_category:
+            kids.setdefault(r.parent_book_category, []).append(r.name)
+        if r.section:
+            kids.setdefault(r.section, []).append(r.name)
+    memo = {}
+
+    def books_of(name):
+        if name in memo:
+            return memo[name]
+        memo[name] = set()  # guards against a loop in the data
+        out = set(by_cat.get(name, ()))
+        for k in kids.get(name, []):
+            out |= books_of(k)
+        memo[name] = out
+        return out
+
+    return books_of
+
+
 @frappe.whitelist(allow_guest=True)
 def filter_trees(lang=None):
-    """The three public filters, each a nested tree {name, label, children}:
-    department (شعبہ → ذیلی شعبہ ...), subject (موضوع = section → ذیلی موضوع ...), form (قسم → ذیلی قسم)."""
+    """The three public filters, each a nested tree {name, label, children, books}:
+    department (شعبہ → ذیلی شعبہ ...), subject (موضوع = section → ذیلی موضوع ...), form (قسم → ذیلی قسم).
+    books: how many distinct books sit under the node (see _book_counter)."""
     rows = frappe.get_all(
         "Book Category",
         fields=["name", "category_name", "category_name_ur", "parent_book_category", "section", "sort_order", "category_type"],
@@ -203,8 +235,11 @@ def filter_trees(lang=None):
     for sibs in kids.values():
         sibs.sort(key=lambda r: (r.sort_order or 0, label(r.category_name, r.category_name_ur, lang)))
 
+    books_of = _book_counter(rows)
+
     def build(parent):
-        return [{"name": r.name, "label": label(r.category_name, r.category_name_ur, lang), "children": build(r.name)}
+        return [{"name": r.name, "label": label(r.category_name, r.category_name_ur, lang),
+                 "books": len(books_of(r.name)), "children": build(r.name)}
                 for r in kids.get(parent, [])]
 
     def root(name, ctype):
@@ -220,6 +255,7 @@ def filter_trees(lang=None):
         roots = sorted(subject_roots.get(sec.name, []), key=lambda r: (r.sort_order or 0, label(r.category_name, r.category_name_ur, lang)))
         if roots:
             subject.append({"name": sec.name, "label": label(sec.category_name, sec.category_name_ur, lang),
+                            "books": len(books_of(sec.name)),
                             "children": [{"name": r.name, "label": label(r.category_name, r.category_name_ur, lang),
-                                          "children": build(r.name)} for r in roots]})
+                                          "books": len(books_of(r.name)), "children": build(r.name)} for r in roots]})
     return {"department": build(dep) if dep else [], "subject": subject, "form": build(forms) if forms else []}
