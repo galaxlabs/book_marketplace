@@ -267,7 +267,9 @@ scheduler_events = {
         "book_marketplace.trading.api.purchase_order.expire_stale_receipts",
         "book_marketplace.trading.api.policy.end_restrictions",
     ],
-    "hourly": [],
+    "hourly": [
+        "book_marketplace.catalog.api.data_source.run_due_sources",
+    ],
     "cron": {
         "*/10 * * * *": ["book_marketplace.trading.api.customer_order.expire_overdue"],
     },
