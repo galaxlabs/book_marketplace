@@ -1162,6 +1162,14 @@ def get_store_by_slug(slug):
     store.open_status = shop_status(store.business_profile)
     store.banner_image = (profile.banner_image if profile else "") or store.banner_image or ""
     items = _store_items(store.business_profile, store.profile_type)
+    store_rows = _catalog_rows(store, items)
+    catalog = _same_name_merge(store_rows)
+    store.catalog = catalog
+    store.catalog_count = len(catalog)
+    return store
+
+
+def _catalog_rows(store, items):
     catalog, cache = [], {}
     for item in items:
         book = frappe.db.get_value(
@@ -1244,9 +1252,7 @@ def get_store_by_slug(slug):
             "stock": stock,
             "categories": frappe.get_all("BookClassification", filters={"parent": item.book, "parenttype": "Book"}, pluck="category") if book else [],
         })
-    store.catalog = catalog
-    store.catalog_count = len(catalog)
-    return store
+    return catalog
 
 
 def _store_items(profile_name, profile_type):
@@ -1261,6 +1267,46 @@ def _store_items(profile_name, profile_type):
     # advertised books first; the order inside each group stays the same (newest changed first)
     items.sort(key=lambda i: not i.get("is_advertised"))
     return items
+
+
+def _name_key(title):
+    """The name a book is listed under: its title with spaces and Arabic letter forms normalised.
+    Books with the same name from one publisher are one entry on the store page."""
+    t = re.sub(r"\s+", " ", title or "").strip()
+    for a, b in (("ۂ", "ہ"), ("ۃ", "ہ"), ("ة", "ہ"), ("ي", "ی"), ("ك", "ک")):
+        t = t.replace(a, b)
+    return t or None
+
+
+def _merge_key(row):
+    """Offers with their own article code stay separate: each article is one entry in the store."""
+    if row.get("article_code"):
+        return ("article", row["item_name"])
+    return _name_key(row.get("item_title")) or row["item_name"]
+
+
+def _same_name_merge(rows):
+    """One entry per name: all rows (offers) with the same name become one entry, in the store's own order.
+    Several editions of one book (variants) and several books with one name both collapse into it.
+    same_name_count = how many different books the entry holds; the book page lists them."""
+    members = {}
+    for row in rows:
+        members.setdefault(_merge_key(row), []).append(row)
+    out, done = [], set()
+    for row in rows:
+        key = _merge_key(row)
+        if key in done:
+            continue
+        done.add(key)
+        group = members[key]
+        row["same_name_count"] = len({g["book_id"] for g in group})
+        if len(group) > 1:
+            # the name stands for the group: the book's own title and the lowest price among its editions
+            row.update(title=row.get("item_title") or row["title"], variant_title="", variant_name="", article_code="")
+            prices = [g["selling_price"] for g in group if g.get("selling_price")]
+            row["selling_price"] = min(prices) if prices else row["selling_price"]
+        out.append(row)
+    return out
 
 
 @frappe.whitelist(allow_guest=True)
@@ -1419,7 +1465,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
     Sellers in `city` come first, and books that have a seller in `city`
     are listed before the rest. Books with no published seller are skipped.
     """
-    limit = min(int(limit or 24), 100)
+    limit = min(int(limit or 24), 400)
     offset = int(offset or 0)
     city = (city or "").strip()
     with_commentaries = str(with_commentaries) in ("1", "true", "True")
@@ -1475,7 +1521,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
         filters=book_filters,
         or_filters=or_filters,
         fields=["name", "title", "subtitle", "author", "book_type", "language",
-                "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher",
+                "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
                 "own_discount", "discount_percent", "is_discontinued", "sharh_of"],
         order_by="modified desc",
         limit_page_length=0,
@@ -1499,7 +1545,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
                 books = list(books) + frappe.get_all(
                     "Book", filters=more_filters,
                     fields=["name", "title", "subtitle", "author", "book_type", "language",
-                            "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher",
+                            "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
                             "own_discount", "discount_percent", "is_discontinued", "sharh_of"],
                     limit_page_length=0)
     if with_commentaries and books:
@@ -1510,7 +1556,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
             books = list(books) + frappe.get_all(
                 "Book", filters={"name": ["in", missing_texts], "global_visibility": 1},
                 fields=["name", "title", "subtitle", "author", "book_type", "language",
-                        "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher",
+                        "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
                         "own_discount", "discount_percent", "is_discontinued", "sharh_of"])
         # commentaries of the books found join the results; the store shows them under their text
         have = [b.name for b in books]
@@ -1527,7 +1573,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
             "Book",
             filters={"sharh_of": ["in", have], "name": ["not in", list(have) + list(skip)], "global_visibility": 1},
             fields=["name", "title", "subtitle", "author", "book_type", "language",
-                    "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher",
+                    "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
                     "own_discount", "discount_percent", "is_discontinued", "sharh_of"],
             limit_page_length=500,
         )
@@ -1537,7 +1583,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
     book_names = [b.name for b in books]
     # raw SQL: frappe's get_all parses a very long IN list, which took most of the time
     items = frappe.db.sql(
-        "select book, business_profile, selling_price, discount_percent from `tabBusiness Catalog Item` "
+        "select book, business_profile, selling_price, discount_percent, article_code, variant_name from `tabBusiness Catalog Item` "
         "where is_active = 1 and book in %(books)s", {"books": tuple(book_names)}, as_dict=True) if book_names else []
     book_mrp = {b.name: b.set_mrp for b in books}
     book_by_name = {b.name: b for b in books}
@@ -1600,6 +1646,8 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
             "list_price": pv["list_price"],
             "discount_percent": pv["discount_percent"],
             "in_city": bool(city) and seller_city.strip().lower() == city.lower(),
+            "article_code": item.article_code or "",
+            "variant_name": item.variant_name or "",
         })
 
     # a text with no shop still shows when one of its commentaries is listed, so the group has a head
@@ -1615,6 +1663,18 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
                            "min_price": None, "unlisted": True})
             continue
         sellers.sort(key=lambda s: (not s["in_city"], s["selling_price"] is None, s["selling_price"] or 0))
+        # each publisher's own article (with its own article number) is a record of its own
+        for s in [s for s in sellers if s.get("article_code")]:
+            result.append({**book,
+                "title": f"{book.title}: {s['variant_name']}" if s.get("variant_name") else book.title,
+                "publisher": s["business_profile"],
+                "in_stock": s["in_stock"], "sellers": [s], "seller_count": 1,
+                "in_city_count": 1 if s["in_city"] else 0,
+                "min_price": s["selling_price"], "article_code": s["article_code"],
+                "variant_name": s.get("variant_name") or ""})
+        sellers = [s for s in sellers if not s.get("article_code")]
+        if not sellers:
+            continue
         prices = [s["selling_price"] for s in sellers if s["selling_price"] is not None]
         result.append({
             **book,
@@ -1640,6 +1700,8 @@ def _offers_fingerprint():
         (select count(*) from tabBook), (select max(modified) from tabBook),
         (select count(*) from tabBusinessStore), (select max(modified) from tabBusinessStore),
         (select max(modified) from tabBusinessProfile),
+        (select count(*) from `tabBookClassification`), (select max(modified) from `tabBookClassification`),
+        (select count(*) from tabBook where ifnull(sharh_of, "") != ""),
         (select count(*) from tabStockLedger), (select max(modified) from tabStockLedger)""")
     return hashlib.md5(str(row).encode()).hexdigest()
 
@@ -1651,7 +1713,7 @@ def search_offers(text=None, subject=None, book_type=None, language=None, city=N
     The full ordered list is cached until any book, offer, store, profile or stock row changes,
     so a price change shows at once and a page request does not reload all the data.
     """
-    limit = min(int(limit or 24), 100)
+    limit = min(int(limit or 24), 400)
     offset = int(offset or 0)
     args = {"text": text, "subject": subject, "book_type": book_type, "language": language,
             "city": (city or "").strip(), "category": category, "department": department,
@@ -1836,8 +1898,6 @@ def variant_comparison(book):
         return {"attributes": [], "rows": []}
     variants = frappe.get_all("BookVariant", filters={"parent": book},
                               fields=["variant_key", "variant_name", "variant_name_urdu"], order_by="idx asc", limit_page_length=0)
-    if not variants:
-        return {"attributes": [], "rows": []}
     by = collections.defaultdict(dict)
     seen = []
     for a in frappe.get_all("Book Variant Attribute", filters={"parent": book},
@@ -1869,7 +1929,8 @@ def variant_comparison(book):
             pv = price_view(it.selling_price or book_row.set_mrp, it.discount_percent or publisher_discount(book=book_row))
         else:
             general = shop_general_price(it.business_profile, book_row.publisher, book_row.set_mrp, it.selling_price, book)
-            pv = price_view(general, it.discount_percent)
+            # the shop's own price for its own article; the book's publisher price only where the shop has none
+            pv = price_view(it.selling_price or general, it.discount_percent)
         offers[it.variant_name or ""].append({
             "business_name": names.get(it.business_profile) or st.store_name, "slug": st.slug, "city": st.city or "",
             "price": pv["net_price"], "list_price": pv["list_price"], "discount_percent": pv["discount_percent"],
@@ -1912,6 +1973,34 @@ def variant_comparison(book):
             continue  # only editions some company actually offers
         rows.append({"variant": v.variant_name, "title": v.variant_name_urdu or "", "attributes": attrs, "code": code,
                      "group": group, "offers": offs, "min_price": min(prices) if prices else None})
+    known_names = {v.variant_name for v in variants}
+    if not is_quran:
+        attributes = ["ناشر", "ایڈیشن"] + [x for x in attributes if x not in ("ناشر", "ایڈیشن")]
+    for name in [n for n in offers if n and n not in known_names]:
+        for o in offers[name]:
+            if not is_quran:
+                attrs = {"ناشر": o["business_name"], "ایڈیشن": name}
+                rows.append({"variant": name, "title": name, "attributes": attrs, "code": o["article_code"] or "",
+                             "group": "", "offers": [o], "min_price": o["price"]})
+                continue
+            if True:
+                text = name
+                attrs = {KIND_ATTR: quran_kind(text), PART_ATTR: quran_part(text)}
+                part = attrs[PART_ATTR]
+                if part.startswith("پارہ ") and " تا " not in part:
+                    attrs[KIND_ATTR] = "پارہ" + (" (ترجمہ)" if "ترجمہ" in attrs[KIND_ATTR] else "")
+                elif part.startswith("پارہ ") or part.startswith("سہ پارہ") or part.startswith("30 پارے"):
+                    attrs[KIND_ATTR] = "پاروں کا سیٹ" + (" (ترجمہ)" if "ترجمہ" in attrs[KIND_ATTR] else "")
+                attrs[SIZE_ATTR] = quran_size(text)
+                attrs[TRANSLATION_ATTR] = quran_translation(text)
+                attrs[BINDING_ATTR] = quran_binding(text)
+                attrs[COLOUR_ATTR] = quran_colours(text)
+                ln = _LINES.search(text.translate(_URDU_DIGITS))
+                attrs["لائن"] = f"{ln.group(1)} لائن" if ln else ""
+                attrs["ناشر"] = o["business_name"]
+                group = "|".join([attrs[KIND_ATTR].replace(" (ترجمہ)", ""), attrs[PART_ATTR], attrs["لائن"]])
+                rows.append({"variant": name, "title": name, "attributes": attrs, "code": o["article_code"] or "",
+                             "group": group, "offers": [o], "min_price": o["price"]})
     loose = offers.get("", [])
     if loose:
         prices = [o["price"] for o in loose if o["price"]]
