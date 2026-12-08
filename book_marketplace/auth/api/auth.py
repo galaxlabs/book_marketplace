@@ -80,7 +80,7 @@ def _browser_of_request():
 
 
 @frappe.whitelist(allow_guest=True)
-def login_with_token(usr, pwd, device_name=None):
+def login_with_token(usr, pwd, device_name=None, purpose=None):
     if not usr or not pwd:
         frappe.throw(_("Email and password are required."))
     user = frappe.db.get_value("User", {"email": usr}, "name") or frappe.db.get_value("User", usr, "name")
@@ -89,7 +89,21 @@ def login_with_token(usr, pwd, device_name=None):
     check_password(user, pwd)
     if not frappe.db.get_value("User", user, "enabled"):
         frappe.throw(_("This account is disabled. Contact the administrator."))
+    if purpose == "sale":
+        _ensure_default_bookseller(user)
     return new_device_session(user, device_name)
+
+
+def _ensure_default_bookseller(user_name):
+    """A seller who signs in to the business panel without a shop profile gets the default bookseller profile now."""
+    if frappe.db.exists("BusinessProfile", {"user": user_name}):
+        return
+    full_name = frappe.db.get_value("User", user_name, "full_name") or ""
+    email = frappe.db.get_value("User", user_name, "email") or user_name
+    _ensure_buyer(user_name, full_name, email)
+    frappe.get_doc({"doctype": "BusinessProfile", "user": user_name, "profile_type": "Bookseller",
+                    "business_name": full_name or email, "status": "Approved"}).insert(ignore_permissions=True)
+    _grant_profile_role(user_name, "Bookseller")
 
 
 def new_device_session(user, device_name=None):
@@ -186,8 +200,9 @@ def signup(email, password, full_name, business_name=None, profile_type=None, te
         return {"user": user.name, "profile": None, "status": "Active", "purpose": "purchase"}
 
     if not business_name or not profile_type:
-        _setup_new_account(user.name, full_name, email, auto_business=True)
-    return {"user": user.name, "profile": None, "status": "Setup Required", "purpose": "sale"}
+        # no shop was asked for: the account gets its buyer profile only, no shop
+        _setup_new_account(user.name, full_name, email, auto_business=False)
+        return {"user": user.name, "profile": None, "status": "Setup Required", "purpose": "sale"}
 
     profile = frappe.get_doc({
         "doctype": "BusinessProfile",
