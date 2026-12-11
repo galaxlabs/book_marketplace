@@ -800,10 +800,13 @@ def update_catalog_price(item_id, selling_price=None, trade_price=None, profile_
 
 @frappe.whitelist()
 def toggle_catalog_item(item_id, is_active):
+    """Switch one of the business's own catalogue rows on or off (owner, admin or a member with catalog.edit)."""
+    from book_marketplace.auth.api.auth import _assert_profile_access
     doc = frappe.get_doc("Business Catalog Item", item_id)
-    doc.is_active = is_active
-    doc.save()
-    return {"name": doc.name, "is_active": is_active}
+    _assert_profile_access(doc.business_profile, "catalog.edit")
+    doc.is_active = 1 if str(is_active) in ("1", "true", "True") else 0
+    doc.save(ignore_permissions=True)
+    return {"name": doc.name, "is_active": doc.is_active}
 
 
 AVAILABILITY_BLOCKS_DEALERS = {"Unavailable", "Out of print", "Forthcoming", "General readers only"}

@@ -5,3 +5,6 @@
 tags
 node_modules
 __pycache__
+# local backups made before edits on the server
+*.bak-*
+*.bak

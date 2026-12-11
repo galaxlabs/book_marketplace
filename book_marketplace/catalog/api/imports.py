@@ -49,6 +49,8 @@ def import_books_csv(csv_text, publisher_profile=None, dry_run=1):
 
 @frappe.whitelist()
 def import_categories_from_reference():
+    if "System Manager" not in frappe.get_roles():
+        frappe.throw(frappe._("Only an administrator can do this."), frappe.PermissionError)
     categories = [
         "Fiction", "Fantasy", "Classics", "Romance", "Action & Adventure",
         "Historical Fiction", "Horror", "Manga, Comics & Graphic Novel",

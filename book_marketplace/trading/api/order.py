@@ -52,30 +52,40 @@ def list_by_profile(profile_id, status=None, limit=20, offset=0):
 
 @frappe.whitelist()
 def approve(order_id):
-    doc = frappe.get_doc("InternalOrder", order_id)
+    doc = _order_for_seller(order_id)
     doc.status = "Approved"
-    doc.save()
+    doc.save(ignore_permissions=True)
     return {"name": doc.name, "status": doc.status}
 
 
 @frappe.whitelist()
 def reject(order_id, reason=None):
-    doc = frappe.get_doc("InternalOrder", order_id)
+    doc = _order_for_seller(order_id)
     doc.status = "Rejected"
     if reason:
         doc.notes = reason
-    doc.save()
+    doc.save(ignore_permissions=True)
     return {"name": doc.name, "status": doc.status}
 
 
 @frappe.whitelist()
 def mark_dispatched(order_id, transport_details=None):
-    doc = frappe.get_doc("InternalOrder", order_id)
+    doc = _order_for_seller(order_id)
     doc.status = "Dispatched"
     if transport_details:
         doc.transport_details = transport_details
-    doc.save()
+    doc.save(ignore_permissions=True)
     return {"name": doc.name, "status": doc.status}
+
+
+def _order_for_seller(order_id):
+    """The order, when the signed-in person may handle it for the seller (owner, admin or a member with orders.manage)."""
+    from book_marketplace.auth.permissions import assert_access
+    doc = frappe.get_doc("InternalOrder", order_id)
+    if not doc.seller_profile:
+        frappe.throw(_("This order has no seller."), frappe.PermissionError)
+    assert_access(doc.seller_profile, "orders.manage")
+    return doc
 
 
 def _tracked_quantity(seller, book):
