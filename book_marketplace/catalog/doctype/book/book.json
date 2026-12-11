@@ -33,6 +33,7 @@
   "publisher",
   "isbn",
   "article_number",
+  "item_world",
   "darja",
   "language",
   "size",
@@ -167,6 +168,15 @@
    "in_standard_filter": 1,
    "label": "Article Number / آرٹیکل نمبر",
    "search_index": 1
+  },
+  {
+   "fieldname": "item_world",
+   "fieldtype": "Select",
+   "label": "World / دنیا",
+   "options": "کتاب\nقرآن کریم\nلوازمات",
+   "default": "کتاب",
+   "in_standard_filter": 1,
+   "description": "قرآن کریم: قرآن اور اس کی اقسام (پارے، سورتیں، قاعدہ ...)؛ کتاب: باقی سب، متعلقہ کتابیں بھی۔"
   },
   {
    "fieldname": "qr_code",
@@ -488,7 +498,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-26 17:28:06.347786",
+ "modified": "2026-12-11 18:02:41.719140",
  "modified_by": "Administrator",
  "module": "Catalog",
  "name": "Book",

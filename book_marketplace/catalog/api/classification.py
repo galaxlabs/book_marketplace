@@ -259,3 +259,47 @@ def filter_trees(lang=None):
                             "children": [{"name": r.name, "label": label(r.category_name, r.category_name_ur, lang),
                                           "books": len(books_of(r.name)), "children": build(r.name)} for r in roots]})
     return {"department": build(dep) if dep else [], "subject": subject, "form": build(forms) if forms else []}
+
+
+def related_map():
+    """name -> set of related subject names. A link written on either side counts for both
+    (تفاسیر ↔ اصولِ تفسیر is written once)."""
+    out = {}
+    try:
+        if not frappe.db.has_column("Related Book Category", "related_category"):
+            return out
+    except Exception:
+        return out          # the doctype is not on this site yet
+    for r in frappe.get_all("Related Book Category", filters={"parenttype": "Book Category"},
+                            fields=["parent", "related_category"], limit_page_length=0):
+        if r.parent and r.related_category and r.parent != r.related_category:
+            out.setdefault(r.parent, set()).add(r.related_category)
+            out.setdefault(r.related_category, set()).add(r.parent)
+    return out
+
+
+@frappe.whitelist(allow_guest=True)
+def related_subjects(categories=None, lang=None):
+    """The subjects linked to the chosen ones, for the «متعلقہ» links next to search results.
+    categories: a name or a JSON/comma list. Each result: {name, label, books}; the chosen ones themselves are left out."""
+    if isinstance(categories, str):
+        try:
+            categories = frappe.parse_json(categories)
+        except Exception:
+            pass
+    if isinstance(categories, str):
+        categories = [c.strip() for c in categories.split(",")]
+    chosen = [c for c in (categories or []) if c]
+    if not chosen:
+        return []
+    rel = related_map()
+    names = sorted({r for c in chosen for r in rel.get(c, ())} - set(chosen))
+    if not names:
+        return []
+    rows = frappe.get_all("Book Category", filters={"name": ["in", names]},
+                          fields=["name", "category_name", "category_name_ur", "sort_order"], limit_page_length=0)
+    out = []
+    for r in sorted(rows, key=lambda r: (r.sort_order or 0, r.category_name_ur or r.name)):
+        out.append({"name": r.name, "label": label(r.category_name, r.category_name_ur, lang),
+                    "books": len(book_names_for_categories([r.name]))})
+    return out

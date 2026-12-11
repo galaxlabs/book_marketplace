@@ -47,6 +47,12 @@
   "approval_section",
   "approved_by",
   "approved_on",
+  "claim_section",
+  "claim_token",
+  "claim_link_created_on",
+  "claim_col",
+  "claimed_on",
+  "claimed_by",
   "shop_section",
   "item_types",
   "closed_note",
@@ -289,6 +295,46 @@
    "label": "Approved On"
   },
   {
+   "fieldname": "claim_section",
+   "fieldtype": "Section Break",
+   "label": "Account Claim",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "claim_token",
+   "fieldtype": "Data",
+   "label": "Claim Token",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "One-time link key for taking over a stand-in login. Empty once used."
+  },
+  {
+   "fieldname": "claim_link_created_on",
+   "fieldtype": "Datetime",
+   "label": "Claim Link Made On",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "claim_col",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "claimed_on",
+   "fieldtype": "Datetime",
+   "label": "Claimed On",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "claimed_by",
+   "fieldtype": "Link",
+   "label": "Claimed By",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
    "fieldname": "default_discount_percent",
    "fieldtype": "Percent",
    "label": "General discount % / عمومی رعایت",
@@ -369,7 +415,7 @@
    "link_fieldname": "seller_profile"
   }
  ],
- "modified": "2026-11-29 22:30:00.000000",
+ "modified": "2026-12-08 18:51:07.397045",
  "modified_by": "Administrator",
  "module": "Auth",
  "name": "BusinessProfile",

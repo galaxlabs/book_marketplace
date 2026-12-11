@@ -1,0 +1,33 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-11 07:38:47.723990",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "related_category"
+ ],
+ "fields": [
+  {
+   "fieldname": "related_category",
+   "fieldtype": "Link",
+   "label": "Related Subject / متعلقہ موضوع",
+   "options": "Book Category",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-11 07:38:47.723990",
+ "modified_by": "Administrator",
+ "module": "Catalog",
+ "name": "Related Book Category",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

@@ -16,6 +16,9 @@
   "sort_order",
   "section_description",
   "description",
+  "related_section",
+  "related_categories",
+  "related_col",
   "lft",
   "rgt",
   "old_parent"
@@ -75,6 +78,22 @@
    "label": "Description / تفصیل"
   },
   {
+   "fieldname": "related_section",
+   "fieldtype": "Section Break",
+   "label": "Related Subjects / متعلقہ موضوعات"
+  },
+  {
+   "fieldname": "related_categories",
+   "fieldtype": "Table MultiSelect",
+   "label": "Related Subjects / متعلقہ موضوعات",
+   "options": "Related Book Category",
+   "description": "Shown as «متعلقہ» links on the store: e.g. تفاسیر ↔ اصولِ تفسیر. The link works both ways."
+  },
+  {
+   "fieldname": "related_col",
+   "fieldtype": "Column Break"
+  },
+  {
    "description": "Lower comes first among siblings. 0 = by name.",
    "fieldname": "sort_order",
    "fieldtype": "Int",
@@ -105,7 +124,7 @@
  ],
  "is_tree": 1,
  "links": [],
- "modified": "2026-11-25 11:27:33.838683",
+ "modified": "2026-12-11 07:38:47.723990",
  "modified_by": "Administrator",
  "module": "Catalog",
  "name": "Book Category",

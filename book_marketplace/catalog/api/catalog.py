@@ -1459,7 +1459,7 @@ def list_authors(text=None, limit=400):
     return [{"name": r.author, "books": r.c} for r in rows]
 
 
-def _offers_full(text=None, subject=None, book_type=None, language=None, city=None, limit=24, offset=0, category=None, department=None, binding=None, form=None, author=None, with_commentaries=0, include_unlisted=0, publisher=None):
+def _offers_full(text=None, subject=None, book_type=None, language=None, city=None, limit=24, offset=0, category=None, department=None, binding=None, form=None, author=None, with_commentaries=0, include_unlisted=0, publisher=None, facet=None, world=None):
     """Each book once, with every published seller that stocks it.
 
     Sellers in `city` come first, and books that have a seller in `city`
@@ -1486,6 +1486,19 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
         if not lang_books:
             return []
         book_filters["name"] = ["in", list(lang_books)]
+    if world and frappe.db.has_column("Book", "item_world"):
+        book_filters["item_world"] = world
+    if facet:
+        # one shared fact of the book page (edition attribute, work, expression, translator): only its books
+        from book_marketplace.catalog.api.book_facts import books_for_facet
+        facet_books = books_for_facet(facet)
+        if facet_books is not None:
+            existing = book_filters.get("name")
+            if existing:
+                facet_books = [n for n in facet_books if n in existing[1]]
+            if not facet_books:
+                return []
+            book_filters["name"] = ["in", list(facet_books)]
     or_filters = None
     if text:
         or_filters = _offer_text_filter(text)
@@ -1585,6 +1598,13 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
     items = frappe.db.sql(
         "select book, business_profile, selling_price, discount_percent, article_code, variant_name from `tabBusiness Catalog Item` "
         "where is_active = 1 and book in %(books)s", {"books": tuple(book_names)}, as_dict=True) if book_names else []
+    if facet:
+        # an edition attribute: only the offers of the editions (variants) that carry it
+        from book_marketplace.catalog.api.book_facts import variants_for_facet
+        allowed = variants_for_facet(facet)
+        if allowed is not None:
+            items = [it for it in items if (it.variant_name or "") in allowed.get(it.book, ())
+                     or (not frappe.db.exists("BookVariant", {"parent": it.book}) and it.book in allowed)]
     book_mrp = {b.name: b.set_mrp for b in books}
     book_by_name = {b.name: b for b in books}
     disc_cache = {}
@@ -1707,7 +1727,7 @@ def _offers_fingerprint():
 
 
 @frappe.whitelist(allow_guest=True)
-def search_offers(text=None, subject=None, book_type=None, language=None, city=None, limit=24, offset=0, category=None, department=None, binding=None, form=None, author=None, with_commentaries=0, include_unlisted=0, publisher=None):
+def search_offers(text=None, subject=None, book_type=None, language=None, city=None, limit=24, offset=0, category=None, department=None, binding=None, form=None, author=None, with_commentaries=0, include_unlisted=0, publisher=None, facet=None, world=None):
     """Each book once, with every published seller that stocks it (see _offers_full).
 
     The full ordered list is cached until any book, offer, store, profile or stock row changes,
@@ -1719,7 +1739,7 @@ def search_offers(text=None, subject=None, book_type=None, language=None, city=N
             "city": (city or "").strip(), "category": category, "department": department,
             "binding": binding, "form": form, "author": author,
             "with_commentaries": str(with_commentaries), "include_unlisted": str(include_unlisted),
-            "publisher": publisher}
+            "publisher": publisher, "facet": facet, "world": world}
     key = "search_offers:" + _offers_fingerprint() + ":" + hashlib.md5(
         json.dumps(args, sort_keys=True, default=str).encode()).hexdigest()
     result = frappe.cache.get_value(key)
