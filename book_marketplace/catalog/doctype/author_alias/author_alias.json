@@ -1,0 +1,42 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 00:00:00",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "alias_name",
+  "norm_key",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "alias_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "عرف (Alias) / Variant Name",
+   "reqd": 1
+  },
+  {
+   "fieldname": "norm_key",
+   "fieldtype": "Data",
+   "label": "Normalized Key",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Note / نوٹ"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-12 00:00:00",
+ "modified_by": "Administrator",
+ "module": "Catalog",
+ "name": "Author Alias",
+ "owner": "Administrator",
+ "permissions": [],
+ "track_changes": 0
+}

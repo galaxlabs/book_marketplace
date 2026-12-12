@@ -1,0 +1,147 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "field:role_name",
+ "creation": "2026-12-12 00:00:00",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "role_name",
+  "role_name_en",
+  "person_title",
+  "work_label",
+  "column_break_1",
+  "sort_order",
+  "is_group",
+  "parent_contributor_role",
+  "lft",
+  "rgt",
+  "old_parent"
+ ],
+ "fields": [
+  {
+   "fieldname": "role_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "کردار / قسم (اردو)",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "role_name_en",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Role Name (English)"
+  },
+  {
+   "fieldname": "person_title",
+   "fieldtype": "Data",
+   "label": "شخص کا لقب (مثلاً شارح، مترجم)"
+  },
+  {
+   "fieldname": "work_label",
+   "fieldtype": "Data",
+   "label": "کام کی قسم (مثلاً شرح، ترجمہ)"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sort_order",
+   "fieldtype": "Int",
+   "label": "ترتیب",
+   "default": "10"
+  },
+  {
+   "fieldname": "is_group",
+   "fieldtype": "Check",
+   "label": "گروپ / شاخ ہے (Is Group)"
+  },
+  {
+   "fieldname": "parent_contributor_role",
+   "fieldtype": "Link",
+   "label": "بنیادی شاخ (Parent)",
+   "options": "Contributor Role"
+  },
+  {
+   "fieldname": "lft",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Left",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "rgt",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Right",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "old_parent",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Old Parent",
+   "options": "Contributor Role"
+  }
+ ],
+ "is_tree": 1,
+ "links": [],
+ "modified": "2026-12-12 00:00:00",
+ "modified_by": "Administrator",
+ "module": "Catalog",
+ "name": "Contributor Role",
+ "nsm_parent_field": "parent_contributor_role",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 0,
+   "delete": 0,
+   "email": 0,
+   "export": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "role": "Publisher"
+  },
+  {
+   "create": 0,
+   "delete": 0,
+   "email": 0,
+   "export": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "role": "Bookseller"
+  },
+  {
+   "create": 0,
+   "delete": 0,
+   "email": 0,
+   "export": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "role": "Customer"
+  }
+ ],
+ "sort_field": "sort_order",
+ "sort_order": "ASC",
+ "track_changes": 0
+}

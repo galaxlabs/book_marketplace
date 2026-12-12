@@ -1,0 +1,52 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 00:00:00",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "author_profile",
+  "role",
+  "display_order",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "author_profile",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "عالم / مصنف (AuthorProfile)",
+   "options": "AuthorProfile",
+   "reqd": 1
+  },
+  {
+   "fieldname": "role",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "کردار / قسم",
+   "options": "Contributor Role",
+   "reqd": 1
+  },
+  {
+   "fieldname": "display_order",
+   "fieldtype": "Int",
+   "label": "ترتیب",
+   "default": "1"
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "نوٹ / وضاحت"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-12 00:00:00",
+ "modified_by": "Administrator",
+ "module": "Catalog",
+ "name": "Book Contributor",
+ "owner": "Administrator",
+ "permissions": [],
+ "track_changes": 0
+}

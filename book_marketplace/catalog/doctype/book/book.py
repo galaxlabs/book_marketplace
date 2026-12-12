@@ -34,13 +34,42 @@ class Book(Document):
             n += 1
         self.name = f"{candidate} ({n})"
 
+    def before_insert(self):
+        self._sync_contributors()
+
+    def before_validate(self):
+        self._sync_contributors()
+
+    def _sync_contributors(self):
+        if frappe.db.table_exists("AuthorProfile") and frappe.db.table_exists("Book Contributor"):
+            from book_marketplace.catalog.author_utils import resolve_or_create_author
+            for row in self.get("contributors") or []:
+                if row.author_profile:
+                    _, prof = resolve_or_create_author(row.author_profile)
+                    if prof:
+                        row.author_profile = prof
+
     def before_save(self):
         self.sync_primary_language()
+        self.sync_author_profile()
         self.detect_duplicates()
         self.validate_volumes()
         self.validate_textbook()
         self.validate_sharh_of()
         self.validate_variants()
+
+    def sync_author_profile(self):
+        if not frappe.db.table_exists("AuthorProfile"):
+            return
+        raw = " ".join((self.author or "").split())
+        if not raw or raw in ("-", "--", "---", "—"):
+            return
+        from book_marketplace.catalog.author_utils import resolve_or_create_author
+
+        canon, prof = resolve_or_create_author(raw)
+        if canon:
+            self.author = canon
+            self.author_profile = prof
 
     def after_save(self):
         self.generate_qr_code()

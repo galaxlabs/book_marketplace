@@ -63,8 +63,34 @@ def get_book(book_id):
         "stock_summary": stock_summary,
         "price": price_view(book.set_mrp, publisher_discount(book=book.as_dict())),
         "images": [{"image": i.image, "caption": i.caption or ""} for i in book.get("images", []) if i.image],
+        "contributors": _book_contributors(book),
         **_related_books(book),
     }
+
+
+def _book_contributors(book):
+    rows = book.get("contributors") or []
+    if not rows:
+        return []
+    roles = {r.name: r for r in frappe.get_all(
+        "Contributor Role",
+        filters={"name": ["in", [c.role for c in rows if c.role] or [""]]},
+        fields=["name", "role_name_en", "person_title", "work_label"],
+    )} if frappe.db.table_exists("Contributor Role") else {}
+    out = []
+    for c in sorted(rows, key=lambda x: (x.display_order or 99, x.idx or 99)):
+        if not c.author_profile:
+            continue
+        rm = roles.get(c.role) or {}
+        out.append({
+            "author_profile": c.author_profile,
+            "role": c.role or "مصنف",
+            "role_en": rm.get("role_name_en") or "",
+            "person_title": rm.get("person_title") or c.role or "",
+            "work_label": rm.get("work_label") or c.role or "",
+            "note": c.note or "",
+        })
+    return out
 
 
 def _core_title(title):
@@ -1031,6 +1057,31 @@ def update_book_details(profile_id, book_id, data):
                 "volume_mrp": float(r.get("volume_mrp") or 0) or None,
                 "loose_sale": 1 if r.get("loose_sale") else 0,
             })
+    if "contributors" in d and frappe.db.table_exists("Book Contributor"):
+        from book_marketplace.catalog.author_utils import resolve_or_create_author
+        c_rows = _json.loads(d["contributors"]) if isinstance(d["contributors"], str) else (d["contributors"] or [])
+        book.set("contributors", [])
+        seen_cr = set()
+        for idx_c, r in enumerate(c_rows, 1):
+            raw_ap = (r.get("author_profile") or r.get("name") or "").strip()
+            role = (r.get("role") or "مصنف").strip()
+            if not raw_ap:
+                continue
+            _, ap_name = resolve_or_create_author(raw_ap)
+            if not ap_name:
+                continue
+            if not frappe.db.exists("Contributor Role", role):
+                frappe.throw(_("Unknown contributor role: {0}").format(role))
+            key_cr = (ap_name, role)
+            if key_cr in seen_cr:
+                continue
+            seen_cr.add(key_cr)
+            book.append("contributors", {
+                "author_profile": ap_name,
+                "role": role,
+                "display_order": int(r.get("display_order") or idx_c),
+                "note": (r.get("note") or "").strip() or None,
+            })
     book.save(ignore_permissions=True)
     return {"name": book.name, "title": book.title, "author": book.author}
 
@@ -1448,18 +1499,76 @@ def _offer_text_filter(text):
 
 
 @frappe.whitelist(allow_guest=True)
-def list_authors(text=None, limit=400):
-    """Authors of visible books, most books first, with the number of books. For the author filter."""
+def list_authors(text=None, limit=400, role=None):
+    """Authors of visible books, most books first, grouped by canonical AuthorProfile and searchable by aliases."""
+    from book_marketplace.catalog.author_utils import normalize_author_key, roles_conflict
+
     limit = min(int(limit or 400), 1000)
-    params = {"text": f"%{text.strip()}%"} if text and text.strip() else {}
-    where = "global_visibility = 1 and ifnull(author, '') not in ('', '—', '-', '--')"
-    if params:
-        where += " and author like %(text)s"
+    canon_expr = "COALESCE(NULLIF(author_profile, ''), author)"
+    where = f"global_visibility = 1 and {canon_expr} not in ('', '—', '-', '--', '---')"
+    params = {"limit": limit}
+    if text and text.strip():
+        q = " ".join(text.strip().split())
+        norm_q = normalize_author_key(q)
+        matched_canons = set()
+        if frappe.db.table_exists("Author Alias"):
+            for r in frappe.db.sql(
+                "SELECT parent FROM `tabAuthor Alias` WHERE alias_name LIKE %s",
+                (f"%{q}%",),
+            ):
+                if not roles_conflict(q, r[0]):
+                    matched_canons.add(r[0])
+            if norm_q:
+                for r in frappe.db.sql(
+                    "SELECT parent FROM `tabAuthor Alias` WHERE norm_key LIKE %s",
+                    (f"%{norm_q}%",),
+                ):
+                    if not roles_conflict(q, r[0]):
+                        matched_canons.add(r[0])
+        if norm_q:
+            for r in frappe.db.sql(
+                "SELECT name FROM tabAuthorProfile WHERE norm_key LIKE %s",
+                (f"%{norm_q}%",),
+            ):
+                if not roles_conflict(q, r[0]):
+                    matched_canons.add(r[0])
+        params["text"] = f"%{q}%"
+        if matched_canons:
+            params["matched_canons"] = tuple(matched_canons)
+            where += f" and ({canon_expr} like %(text)s or {canon_expr} in %(matched_canons)s)"
+        else:
+            where += f" and {canon_expr} like %(text)s"
+    if role and role.strip():
+        from book_marketplace.catalog.contributor_roles import descendant_roles
+        roles_list = descendant_roles(role.strip()) or [role.strip()]
+        role_canons = set()
+        if frappe.db.table_exists("Book Contributor"):
+            role_canons |= set(frappe.db.sql_list(
+                """SELECT DISTINCT bc.author_profile
+                   FROM `tabBook Contributor` bc
+                   INNER JOIN tabBook b ON b.name = bc.parent
+                   WHERE b.global_visibility = 1 AND bc.role IN %s""",
+                (tuple(roles_list),),
+            ))
+        if any(r in ("مصنف", "تالیف", "تصنیف و تالیف") for r in roles_list):
+            role_canons |= set(frappe.db.sql_list(
+                f"SELECT DISTINCT {canon_expr} FROM tabBook WHERE {where} AND ifnull(sharh_of, '') = ''",
+                params,
+            ))
+        if any(r in ("شارح", "شرح و تفسیر") for r in roles_list):
+            role_canons |= set(frappe.db.sql_list(
+                f"SELECT DISTINCT {canon_expr} FROM tabBook WHERE {where} AND ifnull(sharh_of, '') != ''",
+                params,
+            ))
+        if not role_canons:
+            return []
+        params["role_canons"] = tuple(role_canons)
+        where += f" and {canon_expr} in %(role_canons)s"
     rows = frappe.db.sql(
-        f"select author, count(*) c from tabBook where {where} group by author order by c desc, author asc limit %(limit)s",
-        {**params, "limit": limit}, as_dict=True,
+        f"select {canon_expr} as canon, count(*) c from tabBook where {where} group by canon order by c desc, canon asc limit %(limit)s",
+        params, as_dict=True,
     )
-    return [{"name": r.author, "books": r.c} for r in rows]
+    return [{"name": r.canon, "books": r.c} for r in rows]
 
 
 def _offers_full(text=None, subject=None, book_type=None, language=None, city=None, limit=24, offset=0, category=None, department=None, binding=None, form=None, author=None, with_commentaries=0, include_unlisted=0, publisher=None, facet=None, world=None):
@@ -1476,7 +1585,11 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
 
     book_filters = {"global_visibility": 1}
     if author:
-        book_filters["author"] = author
+        from book_marketplace.catalog.author_utils import author_book_names
+        author_books = author_book_names(author)
+        if not author_books:
+            return []
+        book_filters["name"] = ["in", author_books]
     if publisher:
         book_filters["publisher"] = publisher
     if book_type:

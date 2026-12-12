@@ -20,7 +20,9 @@
   "claimed_by",
   "claim_note",
   "verified_by",
-  "verified_on"
+  "verified_on",
+  "norm_key",
+  "aliases"
  ],
  "fields": [
   {
@@ -104,6 +106,19 @@
    "fieldtype": "Datetime",
    "label": "Verified on",
    "read_only": 1
+  },
+  {
+   "fieldname": "norm_key",
+   "fieldtype": "Data",
+   "label": "Normalized Key",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "aliases",
+   "fieldtype": "Table",
+   "label": "دیگر نام (Aliases)",
+   "options": "Author Alias"
   }
  ],
  "index_web_pages_for_search": 1,

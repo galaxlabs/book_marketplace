@@ -30,6 +30,7 @@
   "aliases",
   "author",
   "author_profile",
+  "contributors",
   "publisher",
   "isbn",
   "article_number",
@@ -494,6 +495,12 @@
   {
    "fieldname": "section_break_owzw",
    "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "contributors",
+   "fieldtype": "Table",
+   "label": "مصنفین و معاونین (Contributors)",
+   "options": "Book Contributor"
   }
  ],
  "index_web_pages_for_search": 1,
