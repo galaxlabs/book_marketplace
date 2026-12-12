@@ -429,11 +429,51 @@ def _recommend(book, shown, fields, with_publisher, limit=12):
 
 
 @frappe.whitelist(allow_guest=True)
-def lookup_by_barcode(barcode):
-    for field in ("barcode", "isbn"):
-        book_name = frappe.db.get_value("Book", {field: barcode}, "name")
+def lookup_by_barcode(barcode, profile_id=None):
+    """Look up a book by QR URL/ID, exact ISBN/barcode/article_number, dash-normalized ISBN, or shop SKU."""
+    import re
+    from urllib.parse import unquote
+
+    raw = str(barcode or "").strip()
+    if not raw:
+        frappe.throw(_("Please scan or enter a barcode/ISBN."))
+
+    # Handle public store QR URLs like https://.../books/<id>
+    m_url = re.search(r"/books/([^/?#]+)", raw)
+    cand = unquote(m_url.group(1)).strip() if m_url else raw
+
+    if frappe.db.exists("Book", cand):
+        return get_book(cand)
+
+    for field in ("barcode", "isbn", "article_number"):
+        book_name = frappe.db.get_value("Book", {field: cand}, "name")
         if book_name:
             return get_book(book_name)
+
+    compact = re.sub(r"[^0-9A-Za-z]", "", cand)
+    if len(compact) >= 5:
+        hit = frappe.db.sql(
+            """SELECT name FROM tabBook
+               WHERE REPLACE(REPLACE(COALESCE(isbn, ''), '-', ''), ' ', '') = %(c)s
+                  OR REPLACE(REPLACE(COALESCE(barcode, ''), '-', ''), ' ', '') = %(c)s
+               LIMIT 1""",
+            {"c": compact},
+            as_dict=True,
+        )
+        if hit:
+            return get_book(hit[0].name)
+
+    if profile_id:
+        ci = frappe.db.sql(
+            """SELECT book FROM `tabBusiness Catalog Item`
+               WHERE business_profile = %s AND article_code IN (%s, %s)
+               LIMIT 1""",
+            (profile_id, cand, compact),
+            as_dict=True,
+        )
+        if ci and ci[0].book:
+            return get_book(ci[0].book)
+
     frappe.throw(_("No book found with this barcode/ISBN"))
 
 

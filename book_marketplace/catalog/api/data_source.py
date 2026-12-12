@@ -112,6 +112,189 @@ def _load_map(raw):
         frappe.throw(_("Field Map must be JSON, for example {\"title\": \"name\"}."))
 
 
+ALLOWED_FORMATS = ("JSON", "CSV", "WooCommerce", "Shopify", "Google Sheet CSV")
+
+
+def _normalize_google_sheet_url(url):
+    """Convert any shareable Google Sheet URL into its direct CSV export URL."""
+    s = (url or "").strip()
+    m = re.search(r"(https?://docs\.google\.com/spreadsheets/d/[A-Za-z0-9_-]+)", s)
+    if not m:
+        return s
+    if "/export" in s and "format=csv" in s:
+        return s
+    base = m.group(1) + "/export?format=csv"
+    gid = re.search(r"[?#&]gid=(\d+)", s)
+    if gid:
+        base += f"&gid={gid.group(1)}"
+    return base
+
+
+def _wc_price_value(val, minor_unit=0):
+    try:
+        n = float(str(val or "").replace(",", "").strip())
+    except ValueError:
+        return None
+    if n <= 0:
+        return None
+    if minor_unit:
+        n = n / (10 ** int(minor_unit))
+    return str(round(n, 2)).rstrip("0").rstrip(".")
+
+
+def _normalize_woocommerce_items(items):
+    """Normalize Kitab Bazaar WP plugin, WooCommerce Store API v1, or WC REST v3 product objects."""
+    out = []
+    for p in items or []:
+        if not isinstance(p, dict):
+            continue
+        # Already normalized by Kitab Bazaar WP Connector plugin
+        if "selling_price" in p and "title" in p:
+            row = {k: str(v) for k, v in p.items() if v is not None and not isinstance(v, (dict, list))}
+            out.append(row)
+            continue
+
+        title = re.sub(r"<[^>]+>", "", str(p.get("name") or p.get("title") or "")).strip()
+        if not title:
+            continue
+
+        price = None
+        if isinstance(p.get("prices"), dict):
+            mu = int(p["prices"].get("currency_minor_unit") or 0)
+            price = _wc_price_value(p["prices"].get("regular_price") or p["prices"].get("price"), mu)
+        else:
+            price = _wc_price_value(p.get("regular_price") or p.get("price"), 0)
+
+        meta_map = {}
+        for m in p.get("meta_data") or []:
+            if isinstance(m, dict) and m.get("key"):
+                meta_map[str(m["key"]).lower()] = m.get("value")
+
+        attr_map = {}
+        for a in p.get("attributes") or []:
+            if isinstance(a, dict) and a.get("name"):
+                terms = a.get("terms") or a.get("options") or []
+                vals = [str(t.get("name") if isinstance(t, dict) else t).strip() for t in terms if t]
+                if vals:
+                    attr_map[str(a["name"]).lower()] = ", ".join(vals)
+
+        author = str(
+            meta_map.get("book_author")
+            or meta_map.get("author")
+            or meta_map.get("_author")
+            or attr_map.get("author")
+            or attr_map.get("مصنف")
+            or ""
+        ).strip()
+        isbn = str(
+            meta_map.get("isbn")
+            or meta_map.get("_isbn")
+            or meta_map.get("_global_unique_id")
+            or p.get("global_unique_id")
+            or ""
+        ).strip()
+        language = str(meta_map.get("language") or attr_map.get("language") or attr_map.get("زبان") or "").strip()
+
+        if "is_in_stock" in p:
+            active = "1" if p.get("is_in_stock") else "0"
+        elif "in_stock" in p:
+            active = "1" if p.get("in_stock") else "0"
+        else:
+            active = "0" if p.get("stock_status") == "outofstock" else "1"
+
+        row = {
+            "title": title,
+            "author": author,
+            "isbn": isbn,
+            "article_code": str(p.get("sku") or "").strip(),
+            "is_active": active,
+            "language": language,
+            "source_url": str(p.get("permalink") or "").strip(),
+        }
+        if price:
+            row["selling_price"] = price
+        out.append({k: v for k, v in row.items() if v != ""})
+    return out
+
+
+def _normalize_shopify_products(products):
+    """Flatten Shopify products.json items and their variants into clean catalog rows."""
+    out = []
+    for p in products or []:
+        if not isinstance(p, dict):
+            continue
+        title = str(p.get("title") or "").strip()
+        if not title:
+            continue
+        author = str(p.get("vendor") or "").strip()
+        variants = p.get("variants") if isinstance(p.get("variants"), list) and p.get("variants") else [{}]
+        for v in variants:
+            vtitle = str(v.get("title") or "").strip()
+            variant_name = "" if vtitle in ("", "Default Title") else vtitle
+            price = _wc_price_value(v.get("compare_at_price") or v.get("price"), 0)
+            row = {
+                "title": title,
+                "author": author,
+                "variant_name": variant_name,
+                "article_code": str(v.get("sku") or "").strip(),
+                "is_active": "1" if v.get("available", True) else "0",
+            }
+            if price:
+                row["selling_price"] = price
+            out.append({k: v2 for k, v2 in row.items() if v2 != ""})
+    return out
+
+
+def _fetch_woocommerce(url, header_name=None, header_value=None):
+    base = (url or "").strip().rstrip("/")
+    if "/wp-json/" not in base:
+        base = base + "/wp-json/wc/store/v1/products"
+    all_rows = []
+    for page in range(1, 26):
+        sep = "&" if "?" in base else "?"
+        page_url = f"{base}{sep}per_page=100&page={page}"
+        text = _fetch(page_url, header_name, header_value)
+        data = json.loads(text)
+        batch = data.get("items") if isinstance(data, dict) and isinstance(data.get("items"), list) else (data if isinstance(data, list) else [])
+        if not batch:
+            break
+        all_rows.extend(_normalize_woocommerce_items(batch))
+        if len(batch) < 100:
+            break
+    return all_rows
+
+
+def _fetch_shopify(url, header_name=None, header_value=None):
+    base = (url or "").strip().rstrip("/")
+    if not base.endswith(".json"):
+        base = base + "/products.json"
+    all_rows = []
+    for page in range(1, 21):
+        sep = "&" if "?" in base else "?"
+        page_url = f"{base}{sep}limit=250&page={page}"
+        text = _fetch(page_url, header_name, header_value)
+        data = json.loads(text)
+        products = data.get("products") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+        if not products:
+            break
+        all_rows.extend(_normalize_shopify_products(products))
+        if len(products) < 250:
+            break
+    return all_rows
+
+
+def _load_records(url, fmt, header_name=None, header_value=None):
+    fmt = fmt if fmt in ALLOWED_FORMATS else "JSON"
+    if fmt == "WooCommerce":
+        return _fetch_woocommerce(url, header_name, header_value)
+    if fmt == "Shopify":
+        return _fetch_shopify(url, header_name, header_value)
+    if fmt == "Google Sheet CSV":
+        sheet_url = _normalize_google_sheet_url(url)
+        return _records(_fetch(sheet_url, header_name, header_value), "CSV")
+    return _records(_fetch((url or "").strip(), header_name, header_value), fmt)
+
+
 @frappe.whitelist()
 def list_sources(profile_id):
     _assert_owner(profile_id)
@@ -131,7 +314,7 @@ def save_source(profile_id, url, source_name=None, source_format="JSON", field_m
     if name and doc.business_profile != profile_id:
         frappe.throw(_("Not this business's link."), frappe.PermissionError)
     doc.update({"business_profile": profile_id, "url": url.strip(), "source_name": (source_name or "").strip() or urlparse(url).hostname,
-                "source_format": "CSV" if source_format == "CSV" else "JSON", "field_map": json.dumps(fmap, ensure_ascii=False) if fmap else "",
+                "source_format": source_format if source_format in ALLOWED_FORMATS else "JSON", "field_map": json.dumps(fmap, ensure_ascii=False) if fmap else "",
                 "frequency": frequency if frequency in ("Daily", "Hourly", "Manual") else "Daily", "is_active": 1 if int(is_active or 0) else 0,
                 "auth_header_name": (auth_header_name or "").strip() or None})
     if auth_header_value:
@@ -158,7 +341,7 @@ def preview_source(profile_id, url, source_format="JSON", field_map=None, auth_h
         doc = frappe.get_doc("Publisher Data Source", name)
         if doc.business_profile == profile_id and doc.auth_header_name:
             auth_header_value = doc.get_password("auth_header_value", raise_exception=False)
-    recs = _records(_fetch(url.strip(), auth_header_name, auth_header_value), source_format)
+    recs = _load_records(url.strip(), source_format, auth_header_name, auth_header_value)
     fields = sorted({k for r in recs[:50] for k in r.keys()})
     mapped = _map(recs[:5], _load_map(field_map))
     from book_marketplace.catalog.api.transfer import import_rows
@@ -170,7 +353,7 @@ def _sync(doc):
     from book_marketplace.catalog.api.transfer import import_rows
     try:
         secret = doc.get_password("auth_header_value", raise_exception=False) if doc.auth_header_name else None
-        recs = _records(_fetch(doc.url, doc.auth_header_name, secret), doc.source_format)
+        recs = _load_records(doc.url, doc.source_format, doc.auth_header_name, secret)
         res = import_rows(doc.business_profile, _map(recs, _load_map(doc.field_map)), dry_run=False, allow_prices=True,
                           source="data_source")
         status, counts = "OK", json.dumps(res["counts"])
