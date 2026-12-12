@@ -93,14 +93,16 @@ def book_facts(book, lang=None):
     """{groups: [{title, facts: [{label, value, facet?, books?, link?}]}]} for one book."""
     if not book or not frappe.db.exists("Book", book):
         return {"groups": []}
-    b = frappe.db.get_value("Book", book, ["name", "language", "page_count", "publication_year", "isbn", "volume_count",
+    b = frappe.db.get_value("Book", book, ["name", "language", "page_count", "composition_year", "publication_year", "isbn", "volume_count",
                                            "global_visibility", "article_number"], as_dict=True)
     world = frappe.db.get_value("Book", book, "item_world") if frappe.db.has_column("Book", "item_world") else None
     groups = []
 
+    work_comp_year = None
     ed = frappe.db.get_value("Edition", book, ["work", "expression"], as_dict=True)
     if ed and ed.work:
-        w = frappe.db.get_value("Work", ed.work, ["title", "author", "commentary_of", "relation_type"], as_dict=True) or frappe._dict()
+        w = frappe.db.get_value("Work", ed.work, ["title", "author", "commentary_of", "relation_type", "composition_year"], as_dict=True) or frappe._dict()
+        work_comp_year = getattr(w, "composition_year", None)
         facts = [_fact("اصل کتاب", w.title, facet=f"work:{ed.work}", world=world)]
         if w.commentary_of:
             target = frappe.db.get_value("Work", w.commentary_of, "title")
@@ -133,6 +135,9 @@ def book_facts(book, lang=None):
         facts.append(_fact("جلدیں", b.volume_count))
     if b.page_count:
         facts.append(_fact("صفحات", b.page_count))
+    comp_year = (getattr(b, "composition_year", None) or work_comp_year or "").strip() if (getattr(b, "composition_year", None) or work_comp_year) else ""
+    if comp_year:
+        facts.append(_fact("سنِ تالیف", comp_year))
     if b.publication_year:
         facts.append(_fact("سنِ اشاعت", b.publication_year))
     if b.isbn:

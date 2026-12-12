@@ -1,5 +1,6 @@
 """Author profiles, contributor role tree, canonical suggestions, and admin author merges."""
 import collections
+import re
 import frappe
 from frappe import _
 from frappe.utils import now
@@ -26,9 +27,29 @@ def contributor_role_tree():
     return get_role_tree()
 
 
+_DIGIT_TRANS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_HIJRI_RE = re.compile(r"[ھهہ]|\b(?:AH|H)\b|ہجری", re.IGNORECASE)
+
+
+def _parse_year_sort(val):
+    """Convert composition year text (Hijri or Gregorian, Urdu/Arabic/ASCII digits) to an approximate CE integer for sorting."""
+    s = str(val or "").strip()
+    if not s:
+        return None
+    norm = s.translate(_DIGIT_TRANS)
+    m = re.search(r"(\d{3,4})", norm)
+    if not m:
+        return None
+    y = int(m.group(1))
+    if _HIJRI_RE.search(s) or y < 1550:
+        return round(y * 0.9702 + 621.5)
+    return y
+
+
 @frappe.whitelist(allow_guest=True)
 def author_profile(name):
-    """Public author profile: deduplicated unique works (one row per book, no publisher clutter) + roles."""
+    """Public author profile: deduplicated unique works with rich card metadata (no publisher names)."""
+    from book_marketplace.catalog.api.book_facts import GROUP_ORDER
     from book_marketplace.catalog.api.catalog import _family_key
     from book_marketplace.catalog.doctype.book.book import normalize_title
 
@@ -41,11 +62,18 @@ def author_profile(name):
 
     a = frappe.get_doc("AuthorProfile", canonical)
 
+    book_cols = (
+        "b.name, b.title, b.title_ur, b.title_en, b.subtitle, b.sharh_of, b.cover_image, "
+        "b.book_type, b.language, b.binding, b.page_count, b.volume_count, "
+        "b.publication_year, b.composition_year, b.is_dars_e_nizami, b.item_world, "
+        "b.publisher, b.set_mrp, b.availability, b.is_discontinued"
+    )
+
     # 1. Collect all visible books where canonical is main author OR in Book Contributor
     rows = frappe.db.sql(
-        """SELECT name, title, sharh_of, cover_image
-           FROM tabBook
-           WHERE global_visibility = 1 AND (author_profile = %(canon)s OR author = %(canon)s)""",
+        f"""SELECT {book_cols}
+            FROM tabBook b
+            WHERE b.global_visibility = 1 AND (b.author_profile = %(canon)s OR b.author = %(canon)s)""",
         {"canon": canonical},
         as_dict=True,
     )
@@ -54,11 +82,11 @@ def author_profile(name):
     explicit_roles = {}  # book_name -> [roles]
     if frappe.db.table_exists("Book Contributor"):
         c_rows = frappe.db.sql(
-            """SELECT b.name, b.title, b.sharh_of, b.cover_image, bc.role
-               FROM `tabBook Contributor` bc
-               INNER JOIN tabBook b ON b.name = bc.parent
-               WHERE b.global_visibility = 1 AND bc.author_profile = %(canon)s
-               ORDER BY bc.display_order ASC""",
+            f"""SELECT {book_cols}, bc.role
+                FROM `tabBook Contributor` bc
+                INNER JOIN tabBook b ON b.name = bc.parent
+                WHERE b.global_visibility = 1 AND bc.author_profile = %(canon)s
+                ORDER BY bc.display_order ASC""",
             {"canon": canonical},
             as_dict=True,
         )
@@ -70,14 +98,64 @@ def author_profile(name):
                     lst.append(r.role)
 
     all_book_names = list(by_name.keys())
+    cats_by_book = collections.defaultdict(set)
+    attrs_by_book = collections.defaultdict(lambda: collections.defaultdict(set))
     listed_set = set()
+    prices_by_book = collections.defaultdict(list)
+    work_comp_by_book = {}
+
     if all_book_names:
-        listed_set = set(
-            frappe.db.sql_list(
-                "SELECT DISTINCT book FROM `tabBusiness Catalog Item` WHERE is_active = 1 AND book IN %s",
-                (tuple(all_book_names),),
-            )
-        )
+        names_tuple = tuple(all_book_names)
+
+        # Batch 1: Classifications (Department, Title Type, Subject)
+        for bc_row in frappe.db.sql(
+            "SELECT parent, category FROM tabBookClassification WHERE parent IN %(names)s",
+            {"names": names_tuple},
+            as_dict=True,
+        ):
+            if bc_row.category:
+                cats_by_book[bc_row.parent].add(bc_row.category)
+
+        # Batch 2: Book Variant Attributes (strictly exclude publisher/edition/pages so no publisher leaks)
+        for va_row in frappe.db.sql(
+            """SELECT parent, attribute, attribute_value
+               FROM `tabBook Variant Attribute`
+               WHERE parenttype = 'Book' AND parent IN %(names)s
+                 AND attribute NOT IN ('ناشر', 'ایڈیشن', 'صفحات')""",
+            {"names": names_tuple},
+            as_dict=True,
+        ):
+            if va_row.attribute and va_row.attribute_value:
+                attrs_by_book[va_row.parent][va_row.attribute].add(va_row.attribute_value)
+
+        # Batch 3: Active catalog listings & prices (selling_price > 0, else Book.set_mrp)
+        for ci_row in frappe.db.sql(
+            "SELECT book, selling_price FROM `tabBusiness Catalog Item` WHERE is_active = 1 AND book IN %(names)s",
+            {"names": names_tuple},
+            as_dict=True,
+        ):
+            listed_set.add(ci_row.book)
+            sp = float(ci_row.selling_price or 0)
+            if sp > 0:
+                prices_by_book[ci_row.book].append(sp)
+            else:
+                b_obj = by_name.get(ci_row.book)
+                mrp = float((b_obj.set_mrp if b_obj else 0) or 0)
+                if mrp > 0:
+                    prices_by_book[ci_row.book].append(mrp)
+
+        # Batch 4: Linked Work composition_year fallback
+        if frappe.db.table_exists("Edition") and frappe.db.table_exists("Work"):
+            for wk_row in frappe.db.sql(
+                """SELECT e.name AS book, w.composition_year
+                   FROM tabEdition e
+                   INNER JOIN tabWork w ON w.name = e.work
+                   WHERE e.name IN %(names)s AND COALESCE(w.composition_year, '') != ''""",
+                {"names": names_tuple},
+                as_dict=True,
+            ):
+                if wk_row.composition_year and wk_row.book not in work_comp_by_book:
+                    work_comp_by_book[wk_row.book] = str(wk_row.composition_year).strip()
 
     # 2. Collapse multiple publisher editions of the same book into ONE unique entry
     groups = collections.OrderedDict()
@@ -89,7 +167,20 @@ def author_profile(name):
         entry = {
             "name": b.name,
             "title": b.title,
+            "title_ur": b.title_ur,
+            "title_en": b.title_en,
+            "subtitle": b.subtitle,
             "cover_image": b.cover_image,
+            "book_type": b.book_type,
+            "language": b.language,
+            "binding": b.binding,
+            "page_count": int(b.page_count or 0) or None,
+            "volume_count": int(b.volume_count or 0) or None,
+            "publication_year": int(b.publication_year or 0) or None,
+            "composition_year": (str(b.composition_year or "").strip() or work_comp_by_book.get(b.name) or None),
+            "is_dars_e_nizami": int(b.is_dars_e_nizami or 0),
+            "publisher": b.publisher,  # used ONLY for counting distinct publishers; NEVER returned!
+            "set_mrp": float(b.set_mrp or 0) or None,
             "listed": b.name in listed_set,
             "roles": roles,
         }
@@ -101,30 +192,146 @@ def author_profile(name):
 
     deduped_books = []
     role_counts = collections.Counter()
+    attr_book_counts = collections.defaultdict(collections.Counter)  # attr -> val -> count across unique books
+    all_languages = set()
+    total_editions = 0
+
     for g in groups.values():
+        items = g["items"]
         best = max(
-            g["items"],
+            items,
             key=lambda x: (x["listed"], bool(x["cover_image"]), -len(x["title"] or ""), x["name"]),
         )
         primary_role = g["roles"][0] if g["roles"] else "مصنف"
         for rl in g["roles"]:
             role_counts[rl] += 1
+
+        editions_count = len(items)
+        total_editions += editions_count
+        publishers_count = len({x["publisher"] for x in items if x["publisher"]})
+
+        cover_image = best["cover_image"] or next((x["cover_image"] for x in items if x["cover_image"]), None)
+        title_ur = best["title_ur"] or next((x["title_ur"] for x in items if x["title_ur"]), None)
+        title_en = best["title_en"] or next((x["title_en"] for x in items if x["title_en"]), None)
+        subtitle = best["subtitle"] or next((x["subtitle"] for x in items if x["subtitle"]), None)
+
+        cat_set = set()
+        attr_map = collections.defaultdict(set)
+        langs = set()
+        bindings = set()
+        pub_years = []
+        comp_years = []
+        vol_counts = []
+        page_counts = []
+        cat_prices = []
+        mrp_prices = []
+        any_listed = False
+        any_dars = 0
+        any_multi = False
+
+        for x in items:
+            cat_set.update(cats_by_book.get(x["name"], ()))
+            for attr, vals in attrs_by_book.get(x["name"], {}).items():
+                attr_map[attr].update(vals)
+            if x["language"]:
+                langs.add(x["language"])
+                all_languages.add(x["language"])
+            if x["binding"]:
+                bindings.add(x["binding"])
+            if x["publication_year"] and x["publication_year"] > 0:
+                pub_years.append(x["publication_year"])
+            if x["composition_year"]:
+                comp_years.append(x["composition_year"])
+            if x["volume_count"] and x["volume_count"] > 0:
+                vol_counts.append(x["volume_count"])
+            if x["page_count"] and x["page_count"] > 0:
+                page_counts.append(x["page_count"])
+            if x["listed"]:
+                any_listed = True
+            if x["is_dars_e_nizami"]:
+                any_dars = 1
+            if x["book_type"] == "Multi Volume" or (x["volume_count"] or 0) > 1:
+                any_multi = True
+            cat_prices.extend(prices_by_book.get(x["name"], ()))
+            if x["set_mrp"] and x["set_mrp"] > 0:
+                mrp_prices.append(x["set_mrp"])
+
+        for attr, vals in attr_map.items():
+            for v in vals:
+                attr_book_counts[attr][v] += 1
+
+        price_pool = cat_prices or mrp_prices
+        min_price = min(price_pool) if price_pool else None
+        max_price = max(price_pool) if price_pool else None
+
+        comp_year = best["composition_year"] or (comp_years[0] if comp_years else None)
+        comp_year_num = _parse_year_sort(comp_year)
+        pub_year_max = max(pub_years) if pub_years else None
+        pub_year_min = min(pub_years) if pub_years else None
+        vol_count = best["volume_count"] or (max(vol_counts) if vol_counts else None)
+        page_count = best["page_count"] or (max(page_counts) if page_counts else None)
+        sorted_langs = sorted(langs)
+        sorted_bindings = sorted(bindings)
+
         deduped_books.append({
             "name": best["name"],
             "title": best["title"],
+            "title_ur": title_ur,
+            "title_en": title_en,
+            "subtitle": subtitle,
+            "cover_image": cover_image,
+            "book_type": "Multi Volume" if any_multi else "Single Volume",
+            "language": best["language"] or (sorted_langs[0] if sorted_langs else None),
+            "languages": sorted_langs,
+            "binding": best["binding"] or (sorted_bindings[0] if sorted_bindings else None),
+            "bindings": sorted_bindings,
+            "page_count": page_count,
+            "volume_count": vol_count,
+            "composition_year": comp_year,
+            "composition_year_num": comp_year_num,
+            "publication_year": pub_year_max,
+            "publication_year_min": pub_year_min,
+            "publication_year_max": pub_year_max,
             "role": primary_role,
             "roles": g["roles"],
-            "editions_count": len(g["items"]),
+            "editions_count": editions_count,
+            "publishers_count": publishers_count,
+            "min_price": round(min_price) if min_price is not None else None,
+            "max_price": round(max_price) if max_price is not None else None,
+            "listed": any_listed,
+            "is_dars_e_nizami": any_dars,
+            "categories": sorted(cat_set),
+            "attributes": {k: sorted(v) for k, v in attr_map.items()},
         })
 
-    deduped_books.sort(key=lambda x: (x["title"] or "", x["name"]))
+    deduped_books.sort(key=lambda x: (-x["publishers_count"], -x["editions_count"], x["title"] or "", x["name"]))
     aliases = [r.alias_name for r in (a.get("aliases") or []) if r.alias_name]
     roles_summary = [{"role": r, "count": c} for r, c in role_counts.most_common()]
+
+    # Build attribute_facets ordered by Book Attribute group order, excluding ناشر
+    attr_facets = []
+    if attr_book_counts:
+        attr_names = tuple(k for k in attr_book_counts.keys() if k != "ناشر")
+        attr_meta = {}
+        if attr_names:
+            for row in frappe.db.sql(
+                "SELECT name, ifnull(attribute_group, '') AS grp, ifnull(sort_order, 0) AS so FROM `tabBook Attribute` WHERE name IN %(names)s",
+                {"names": attr_names},
+                as_dict=True,
+            ):
+                attr_meta[row.name] = (GROUP_ORDER.index(row.grp) if row.grp in GROUP_ORDER else 99, row.so, row.name)
+        for attr in sorted(attr_names, key=lambda k: attr_meta.get(k, (99, 0, k))):
+            vals = [{"value": v, "count": c} for v, c in attr_book_counts[attr].most_common(25)]
+            if vals:
+                attr_facets.append({"attribute": attr, "values": vals})
 
     return {
         "author_name": a.author_name,
         "author_name_urdu": a.author_name_urdu,
+        "birth_year": a.get("birth_year"),
+        "death_year": a.get("death_year"),
         "introduction": a.introduction,
+        "biography": a.get("biography"),
         "photo": a.photo,
         "aliases": aliases,
         "claim_status": a.claim_status or "Unclaimed",
@@ -132,9 +339,11 @@ def author_profile(name):
         "verified_on": a.verified_on,
         "books": deduped_books,
         "book_count": len(deduped_books),
+        "total_editions": total_editions,
+        "languages": sorted(all_languages),
         "roles": roles_summary,
+        "attribute_facets": attr_facets,
     }
-
 
 @frappe.whitelist(allow_guest=True)
 def suggest_authors(text="", limit=15):

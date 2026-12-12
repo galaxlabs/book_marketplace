@@ -1031,6 +1031,12 @@ def update_book_details(profile_id, book_id, data):
             book.set(key, (d[key] or "").strip() if isinstance(d[key], str) else d[key])
     if "page_count" in d and d["page_count"] not in (None, ""):
         book.page_count = int(d["page_count"])
+    if "composition_year" in d:
+        cy = str(d["composition_year"] or "").strip()[:32]
+        book.composition_year = cy or None
+    if "publication_year" in d:
+        raw_py = str(d["publication_year"] if d["publication_year"] is not None else "").strip()
+        book.publication_year = int(raw_py) if raw_py.isdigit() else None
     if "cover_image" in d:
         book.cover_image = d["cover_image"] or None
     if "set_mrp" in d and str(d["set_mrp"] or "").strip() != "":

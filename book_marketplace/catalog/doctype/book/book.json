@@ -55,6 +55,7 @@
   "dimensions",
   "weight",
   "edition",
+  "composition_year",
   "publication_year",
   "is_bound",
   "is_set",
@@ -357,9 +358,15 @@
    "label": "Edition"
   },
   {
+   "fieldname": "composition_year",
+   "fieldtype": "Data",
+   "length": 32,
+   "label": "Composition Year / سنِ تالیف (لکھنے کا سال)"
+  },
+  {
    "fieldname": "publication_year",
    "fieldtype": "Int",
-   "label": "Publication Year"
+   "label": "Publication Year / سنِ اشاعت (چھپنے کا سال)"
   },
   {
    "default": "0",

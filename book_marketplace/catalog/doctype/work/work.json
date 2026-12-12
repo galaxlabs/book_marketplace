@@ -10,6 +10,7 @@
   "author",
   "author_compact",
   "language",
+  "composition_year",
   "section_relations",
   "commentary_of",
   "relation_type",
@@ -52,40 +53,46 @@
    "label": "Language"
   },
   {
+   "fieldname": "composition_year",
+   "fieldtype": "Data",
+   "length": 32,
+   "label": "Composition Year / سنِ تالیف"
+  },
+  {
    "fieldname": "section_relations",
    "fieldtype": "Section Break",
-   "label": "\u062f\u0648\u0633\u0631\u06cc \u06a9\u062a\u0627\u0628 \u0633\u06d2 \u0631\u0634\u062a\u06c1"
+   "label": "دوسری کتاب سے رشتہ"
   },
   {
    "fieldname": "commentary_of",
    "fieldtype": "Link",
    "in_standard_filter": 1,
-   "label": "\u06a9\u0633 \u06a9\u062a\u0627\u0628 \u06a9\u06cc \u062a\u0641\u0633\u06cc\u0631 / \u0634\u0631\u062d \u06c1\u06d2",
+   "label": "کس کتاب کی تفسیر / شرح ہے",
    "options": "Work"
   },
   {
    "depends_on": "commentary_of",
    "fieldname": "relation_type",
    "fieldtype": "Select",
-   "label": "\u0631\u0634\u062a\u06c1",
-   "options": "\n\u062a\u0641\u0633\u06cc\u0631\n\u0634\u0631\u062d\n\u062a\u0644\u062e\u06cc\u0635\n\u062d\u0627\u0634\u06cc\u06c1 \u0645\u0633\u062a\u0642\u0644\n\u062a\u0631\u062c\u0645\u06c1 \u0645\u0633\u062a\u0642\u0644"
+   "label": "رشتہ",
+   "options": "\nتفسیر\nشرح\nتلخیص\nحاشیہ مستقل\nترجمہ مستقل"
   },
   {
    "fieldname": "column_break_rel",
    "fieldtype": "Column Break"
   },
   {
-   "description": "\u0645\u062b\u0644\u0627\u064b \u062a\u0641\u0633\u06cc\u0631 \u067e\u0627\u0631\u06c1 \u0639\u0645 \u2192 \u0645\u0639\u0627\u0631\u0641 \u0627\u0644\u0642\u0631\u0622\u0646",
+   "description": "مثلاً تفسیر پارہ عم → معارف القرآن",
    "fieldname": "part_of",
    "fieldtype": "Link",
-   "label": "\u06a9\u0633 \u06a9\u062a\u0627\u0628 \u06a9\u0627 \u062d\u0635\u06c1 \u06c1\u06d2",
+   "label": "کس کتاب کا حصہ ہے",
    "options": "Work"
   },
   {
    "depends_on": "part_of",
    "fieldname": "part_name",
    "fieldtype": "Data",
-   "label": "\u062d\u0635\u06d2 \u06a9\u0627 \u0646\u0627\u0645"
+   "label": "حصے کا نام"
   }
  ],
  "links": [],

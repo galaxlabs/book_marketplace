@@ -9,6 +9,8 @@
  "field_order": [
   "author_name",
   "author_name_urdu",
+  "birth_year",
+  "death_year",
   "photo",
   "introduction",
   "biography",
@@ -36,6 +38,18 @@
    "fieldname": "author_name_urdu",
    "fieldtype": "Data",
    "label": "Author Name Urdu"
+  },
+  {
+   "fieldname": "birth_year",
+   "fieldtype": "Data",
+   "length": 32,
+   "label": "Birth Year / سالِ پیدائش"
+  },
+  {
+   "fieldname": "death_year",
+   "fieldtype": "Data",
+   "length": 32,
+   "label": "Death Year / سالِ وفات"
   },
   {
    "fieldname": "photo",
