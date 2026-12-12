@@ -21,6 +21,9 @@
   "print_quality",
   "availability",
   "trade_price",
+  "price_sync_url",
+  "last_price_sync",
+  "last_price_sync_status",
   "is_discontinued",
   "imported",
   "own_discount",
@@ -305,6 +308,23 @@
    "fieldtype": "Currency",
    "label": "Trade Price",
    "options": "currency"
+  },
+  {
+   "fieldname": "price_sync_url",
+   "fieldtype": "Data",
+   "length": 500,
+   "label": "Price Sync Link / قیمت اپڈیٹ لنک"
+  },
+  {
+   "fieldname": "last_price_sync",
+   "fieldtype": "Datetime",
+   "label": "Last Price Sync"
+  },
+  {
+   "fieldname": "last_price_sync_status",
+   "fieldtype": "Data",
+   "length": 240,
+   "label": "Last Price Sync Status"
   },
   {
    "fieldname": "cover_image",

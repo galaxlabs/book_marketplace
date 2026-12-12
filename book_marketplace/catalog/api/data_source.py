@@ -3,6 +3,7 @@ import csv
 import io
 import ipaddress
 import json
+import re
 import socket
 from urllib.parse import urljoin, urlparse
 
@@ -10,6 +11,7 @@ import frappe
 import requests
 from frappe import _
 from frappe.utils import now_datetime, get_datetime, add_to_date
+from book_marketplace.catalog.paid_features import assert_paid_feature, has_paid_feature
 
 MAX_BYTES = 10 * 1024 * 1024
 TIMEOUT = 20
@@ -122,6 +124,7 @@ def list_sources(profile_id):
 def save_source(profile_id, url, source_name=None, source_format="JSON", field_map=None, frequency="Daily",
                 is_active=1, auth_header_name=None, auth_header_value=None, name=None):
     _assert_owner(profile_id)
+    assert_paid_feature(profile_id, "enable_price_sync", "خودکار قیمت سنک لنکس", "Automated Price Sync Links")
     _check_host(url)
     fmap = _load_map(field_map)
     doc = frappe.get_doc("Publisher Data Source", name) if name else frappe.new_doc("Publisher Data Source")
@@ -150,6 +153,7 @@ def delete_source(profile_id, name):
 def preview_source(profile_id, url, source_format="JSON", field_map=None, auth_header_name=None, auth_header_value=None, name=None):
     """Fetch the link once and show the fields it has and the first rows as our columns; nothing is saved."""
     _assert_owner(profile_id)
+    assert_paid_feature(profile_id, "enable_price_sync", "خودکار قیمت سنک لنکس", "Automated Price Sync Links")
     if name and not auth_header_value:
         doc = frappe.get_doc("Publisher Data Source", name)
         if doc.business_profile == profile_id and doc.auth_header_name:
@@ -183,6 +187,7 @@ def _sync(doc):
 @frappe.whitelist()
 def sync_now(profile_id, name):
     _assert_owner(profile_id)
+    assert_paid_feature(profile_id, "enable_price_sync", "خودکار قیمت سنک لنکس", "Automated Price Sync Links")
     doc = frappe.get_doc("Publisher Data Source", name)
     if doc.business_profile != profile_id:
         frappe.throw(_("Not this business's link."), frappe.PermissionError)
@@ -190,10 +195,207 @@ def sync_now(profile_id, name):
 
 
 def run_due_sources():
-    """Scheduler (hourly): pull every active link whose time has come."""
+    """Scheduler (hourly): pull every active paid data link and paid per-book price links whose time has come."""
     for d in frappe.get_all("Publisher Data Source", filters={"is_active": 1, "frequency": ["in", ["Daily", "Hourly"]]},
-                            fields=["name", "frequency", "last_sync"]):
+                            fields=["name", "business_profile", "frequency", "last_sync"]):
+        if not has_paid_feature(d.business_profile, "enable_price_sync"):
+            continue
         gap = {"Hourly": 1, "Daily": 24}[d.frequency]
         if d.last_sync and get_datetime(d.last_sync) > add_to_date(now_datetime(), hours=-gap + 0.1):
             continue
         _sync(frappe.get_doc("Publisher Data Source", d.name))
+    _run_due_book_price_links()
+
+
+
+def _parse_num_price(val):
+    s = re.sub(r"[^0-9.]", "", str(val or "").replace(",", ""))
+    if not s:
+        return None
+    try:
+        n = float(s)
+        return n if n > 0 else None
+    except ValueError:
+        return None
+
+
+def _extract_price_from_html(html):
+    """Extract (price, availability) from a product webpage using JSON-LD, OpenGraph, or common price markup."""
+    text = html or ""
+    price = None
+    availability = None
+
+    # 1. JSON-LD Product / Offer blocks
+    for raw_json in re.findall(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', text, re.I | re.S):
+        try:
+            obj = json.loads(raw_json.strip())
+        except Exception:
+            continue
+        stack = obj if isinstance(obj, list) else [obj]
+        while stack:
+            cur = stack.pop(0)
+            if isinstance(cur, list):
+                stack.extend(cur)
+                continue
+            if not isinstance(cur, dict):
+                continue
+            if "@graph" in cur and isinstance(cur["@graph"], list):
+                stack.extend(cur["@graph"])
+            offers = cur.get("offers")
+            if isinstance(offers, list):
+                offers = offers[0] if offers else None
+            target = offers if isinstance(offers, dict) else cur
+            for k in ("price", "lowPrice", "highPrice"):
+                p = _parse_num_price(target.get(k))
+                if p:
+                    price = p
+                    break
+            avail = str(target.get("availability") or "")
+            if "OutOfStock" in avail:
+                availability = "Out of stock"
+            elif "InStock" in avail:
+                availability = "Available"
+            if price:
+                return round(price), availability
+
+    # 2. Meta tags & microdata
+    for pat in (
+        r'<meta[^>]+(?:property|name)=["\'](?:product:price:amount|og:price:amount|twitter:data1)["\'][^>]+content=["\']([^"\']+)["\']',
+        r'content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:product:price:amount|og:price:amount)["\']',
+        r'itemprop=["\']price["\'][^>]+content=["\']([^"\']+)["\']',
+    ):
+        m = re.search(pat, text, re.I)
+        if m:
+            p = _parse_num_price(m.group(1))
+            if p:
+                return round(p), availability
+
+    # 3. WooCommerce / common PKR / Rs markup
+    for pat in (
+        r'class=["\'][^"\']*woocommerce-Price-amount[^"\']*["\'][^>]*>.*?(?:Rs\.?|PKR|₨)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)',
+        r'(?:Rs\.?|PKR|₨)\s*([0-9][0-9,]*(?:\.[0-9]+)?)',
+    ):
+        m = re.search(pat, text, re.I | re.S)
+        if m:
+            p = _parse_num_price(m.group(1))
+            if p and p < 1000000:
+                return round(p), availability
+
+    return None, availability
+
+
+def _resolve_sync_target(profile_id, item_id):
+    if str(item_id).startswith("OWN-"):
+        book_id = str(item_id)[4:]
+        book = frappe.get_doc("Book", book_id)
+        if book.publisher != profile_id:
+            frappe.throw(_("Only the book's publisher can manage its sync link."), frappe.PermissionError)
+        return "Book", book
+    doc = frappe.get_doc("Business Catalog Item", item_id)
+    if doc.business_profile != profile_id:
+        frappe.throw(_("Not this business's catalog row."), frappe.PermissionError)
+    is_pub = frappe.db.get_value("Book", doc.book, "publisher") == profile_id
+    if is_pub:
+        return "Book", frappe.get_doc("Book", doc.book)
+    return "Business Catalog Item", doc
+
+
+@frappe.whitelist()
+def set_book_price_sync_url(profile_id, item_id, url=""):
+    """Save or clear the automated price-sync link for one catalog item (Paid Pro feature)."""
+    from book_marketplace.auth.api.auth import _assert_profile_access
+    _assert_profile_access(profile_id, "prices.edit")
+    assert_paid_feature(profile_id, "enable_price_sync", "خودکار قیمت سنک لنکس", "Automated Price Sync Links")
+    url = (url or "").strip()
+    if url:
+        _check_host(url)
+    dtype, doc = _resolve_sync_target(profile_id, item_id)
+    frappe.db.set_value(dtype, doc.name, "price_sync_url", url or None, update_modified=False)
+    return {"item_id": item_id, "price_sync_url": url}
+
+
+def _apply_book_url_sync(profile_id, dtype, doc, force=0):
+    url = (doc.get("price_sync_url") or "").strip()
+    if not url:
+        frappe.throw(_("Please save a Price Sync Link first."))
+    html = _fetch(url)
+    new_price, availability = _extract_price_from_html(html)
+    now_dt = now_datetime()
+    if not new_price:
+        frappe.db.set_value(dtype, doc.name, {
+            "last_price_sync": now_dt,
+            "last_price_sync_status": "No price found on page",
+        }, update_modified=False)
+        return {"status": "not_found", "old_price": None, "new_price": None, "availability": availability}
+
+    old_price = frappe.utils.flt(doc.set_mrp if dtype == "Book" else doc.selling_price)
+    if old_price > 0 and abs(new_price - old_price) / old_price > 0.5 and not frappe.utils.cint(force):
+        frappe.db.set_value(dtype, doc.name, {
+            "last_price_sync": now_dt,
+            "last_price_sync_status": f"Alert: {old_price:.0f} -> {new_price:.0f} (>50%)",
+        }, update_modified=False)
+        return {"status": "confirm_required", "old_price": old_price, "new_price": new_price, "availability": availability}
+
+    if old_price != new_price:
+        if dtype == "Book":
+            doc.set_mrp = new_price
+            doc.last_price_sync = now_dt
+            doc.last_price_sync_status = "OK"
+            doc.save(ignore_permissions=True)
+        else:
+            from book_marketplace.catalog.api.catalog import _publisher_of
+            pub = _publisher_of(doc.book)
+            if pub in ("", profile_id):
+                doc.selling_price = new_price
+                doc.last_price_sync = now_dt
+                doc.last_price_sync_status = "OK"
+                doc.save(ignore_permissions=True)
+            else:
+                frappe.db.set_value(dtype, doc.name, {
+                    "last_price_sync": now_dt,
+                    "last_price_sync_status": f"Seen Rs. {new_price:.0f} (publisher controls price)",
+                }, update_modified=False)
+    else:
+        frappe.db.set_value(dtype, doc.name, {
+            "last_price_sync": now_dt,
+            "last_price_sync_status": "OK (unchanged)",
+        }, update_modified=False)
+
+    return {"status": "updated" if old_price != new_price else "unchanged", "old_price": old_price, "new_price": new_price, "availability": availability}
+
+
+@frappe.whitelist()
+def sync_book_price_url(profile_id, item_id, force=0):
+    """Fetch price from the saved book URL and update price (+ notify shops if publisher). Paid Pro feature."""
+    from book_marketplace.auth.api.auth import _assert_profile_access
+    _assert_profile_access(profile_id, "prices.edit")
+    assert_paid_feature(profile_id, "enable_price_sync", "خودکار قیمت سنک لنکس", "Automated Price Sync Links")
+    dtype, doc = _resolve_sync_target(profile_id, item_id)
+    res = _apply_book_url_sync(profile_id, dtype, doc, force=force)
+    frappe.db.commit()
+    return res
+
+
+def _run_due_book_price_links(limit=40):
+    cutoff = add_to_date(now_datetime(), hours=-23.5)
+    books = frappe.db.sql(
+        """SELECT name, publisher, last_price_sync FROM tabBook
+           WHERE COALESCE(price_sync_url, '') != '' AND COALESCE(publisher, '') != ''
+             AND (last_price_sync IS NULL OR last_price_sync < %s)
+           LIMIT %s""",
+        (cutoff, limit),
+        as_dict=True,
+    )
+    for b in books:
+        if not has_paid_feature(b.publisher, "enable_price_sync"):
+            continue
+        try:
+            _apply_book_url_sync(b.publisher, "Book", frappe.get_doc("Book", b.name), force=0)
+            frappe.db.commit()
+        except Exception as e:
+            frappe.db.rollback()
+            frappe.db.set_value("Book", b.name, {
+                "last_price_sync": now_datetime(),
+                "last_price_sync_status": ("Error: " + str(e))[:200],
+            }, update_modified=False)
+            frappe.db.commit()

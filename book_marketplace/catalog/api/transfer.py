@@ -321,6 +321,13 @@ def import_rows(profile_id, rows, dry_run=True, allow_prices=True, source="impor
                 counts["updated"] += 1
                 if not dry_run:
                     frappe.db.set_value("Business Catalog Item", existing.name, change)
+                    if own and ("selling_price" in change or "trade_price" in change) and frappe.db.get_value("Book", book, "publisher") == profile_id:
+                        bdoc = frappe.get_doc("Book", book)
+                        if "selling_price" in change:
+                            bdoc.set_mrp = change["selling_price"]
+                        if "trade_price" in change:
+                            bdoc.trade_price = change["trade_price"]
+                        bdoc.save(ignore_permissions=True)
                 out.append({"row": i, "status": "updated", "book": book, "fields": sorted(change)})
             else:
                 counts["unchanged"] += 1

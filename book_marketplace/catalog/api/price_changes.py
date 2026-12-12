@@ -59,6 +59,34 @@ def _tell_holders(books, publisher, title, what, old_price=0, new_price=0):
         notify(h.business_profile, _("Price changed: {0}").format(title),
                _("The publisher changed {0}. Your catalogue shows the new prices.").format(what),
                link="/catalog", kind="price")
+    try:
+        if books and frappe.db.exists("DocType", "Customer Follow") and frappe.db.exists("DocType", "Customer Notification"):
+            follows = frappe.get_all(
+                "Customer Follow",
+                filters={"follow_type": "Book", "target": ["in", books], "notify": 1},
+                fields=["buyer_profile", "target"],
+                limit_page_length=0,
+            )
+            pub_name = (frappe.db.get_value("BusinessProfile", publisher, "business_name") if publisher else "") or ""
+            msg_text = f"{title}: قیمت میں تبدیلی ({what})" + (f" — {pub_name}" if pub_name else "")
+            seen_buyer_book = set()
+            for flw in follows:
+                key = (flw.buyer_profile, flw.target)
+                if not flw.buyer_profile or key in seen_buyer_book:
+                    continue
+                seen_buyer_book.add(key)
+                frappe.get_doc({
+                    "doctype": "Customer Notification",
+                    "buyer_profile": flw.buyer_profile,
+                    "kind": "Account",
+                    "message": msg_text[:250],
+                    "book": flw.target,
+                    "seller_profile": publisher or None,
+                    "is_read": 0,
+                    "created_on": now,
+                }).insert(ignore_permissions=True)
+    except Exception:
+        pass
     return len(told)
 
 
@@ -91,3 +119,26 @@ def mark_price_changes_seen(profile_id):
     _assert_profile_access(profile_id, "catalog.view")
     frappe.db.sql("update `tabCatalog Price Change` set seen = 1 where business_profile = %s and seen = 0", (profile_id,))
     return {"status": "seen"}
+
+
+
+@frappe.whitelist()
+def recent_price_changes(profile_id, limit=50):
+    """Recent publisher price changes for books in this shop's catalog (unseen first)."""
+    from book_marketplace.auth.api.auth import _assert_profile_access
+    _assert_profile_access(profile_id, "catalog.view")
+    limit = min(max(frappe.utils.cint(limit) or 50, 1), 200)
+    rows = frappe.db.sql(
+        """SELECT c.name, c.book, b.title AS book_title, c.publisher,
+                  bp.business_name AS publisher_name, c.old_price, c.new_price, c.changed_on, c.seen
+           FROM `tabCatalog Price Change` c
+           LEFT JOIN tabBook b ON b.name = c.book
+           LEFT JOIN tabBusinessProfile bp ON bp.name = c.publisher
+           WHERE c.business_profile = %s
+           ORDER BY c.seen ASC, c.changed_on DESC
+           LIMIT %s""",
+        (profile_id, limit),
+        as_dict=True,
+    )
+    unseen_count = frappe.db.count("Catalog Price Change", {"business_profile": profile_id, "seen": 0})
+    return {"unseen_count": int(unseen_count or 0), "items": rows}

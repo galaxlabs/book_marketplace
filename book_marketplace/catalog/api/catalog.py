@@ -725,7 +725,8 @@ def list_catalog(profile_id, active_only=True):
         "Business Catalog Item",
         filters=filters,
         fields=["name", "book", "selling_price", "trade_price", "is_active", "added_on",
-                "discount_percent", "shelf", "storage_place", "is_advertised"],
+                "discount_percent", "shelf", "storage_place", "is_advertised",
+                "price_sync_url", "last_price_sync", "last_price_sync_status"],
         order_by="added_on desc",
     )
     rows, listed, cache = [], set(), {}
@@ -733,7 +734,8 @@ def list_catalog(profile_id, active_only=True):
         book = frappe.db.get_value(
             "Book", item.book,
             ["title", "author", "book_type", "set_mrp", "trade_price", "language", "genre", "religious_segment",
-             "publisher", "own_discount", "discount_percent", "is_discontinued", "item_type"],
+             "publisher", "own_discount", "discount_percent", "is_discontinued", "item_type",
+             "price_sync_url", "last_price_sync", "last_price_sync_status"],
             as_dict=True,
         ) or frappe._dict()
         listed.add(item.book)
@@ -763,10 +765,13 @@ def list_catalog(profile_id, active_only=True):
             "owned": 1 if book.get("publisher") == profile_id else 0,
             "from_publisher": book.get("publisher") or "",
             "is_discontinued": frappe.utils.cint(book.get("is_discontinued")),
+            "price_sync_url": (book.get("price_sync_url") if book.get("publisher") == profile_id else item.get("price_sync_url")) or "",
+            "last_price_sync": (book.get("last_price_sync") if book.get("publisher") == profile_id else item.get("last_price_sync")) or None,
+            "last_price_sync_status": (book.get("last_price_sync_status") if book.get("publisher") == profile_id else item.get("last_price_sync_status")) or "",
             "stock_available": _stock_for(item.book, profile_id),
         })
     if public_view:
-        hidden = {"trade_price", "book_trade_price", "discount_percent", "publisher_discount", "shelf", "storage_place", "is_advertised", "stock_available"}
+        hidden = {"trade_price", "book_trade_price", "discount_percent", "publisher_discount", "shelf", "storage_place", "is_advertised", "stock_available", "price_sync_url", "last_price_sync", "last_price_sync_status"}
         rows = [{key: val for key, val in row.items() if key not in hidden} for row in rows]
 
     return rows

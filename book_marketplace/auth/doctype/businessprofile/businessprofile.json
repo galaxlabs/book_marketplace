@@ -20,6 +20,8 @@
   "public_message",
   "status",
   "verified_badge",
+  "enable_ai_photo_import",
+  "enable_price_sync",
   "ad_option",
   "parent_publisher",
   "accepted_terms",
@@ -140,6 +142,18 @@
    "fieldtype": "Check",
    "label": "Verified Badge",
    "description": "Paid premium badge. Set only by an admin (manual for now); shops cannot change it."
+  },
+  {
+   "fieldname": "enable_ai_photo_import",
+   "fieldtype": "Check",
+   "default": "0",
+   "label": "Paid: AI Photo → Book Extraction / تصاویر سے خودکار کتاب اندراج (پیڈ)"
+  },
+  {
+   "fieldname": "enable_price_sync",
+   "fieldtype": "Check",
+   "default": "0",
+   "label": "Paid: Automated Price Sync Links / خودکار قیمت سنک لنکس (پیڈ)"
   },
   {
    "fieldname": "ad_option",
