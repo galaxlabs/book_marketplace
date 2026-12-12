@@ -192,11 +192,16 @@ def department_tree(lang=None):
 
 
 def _book_counter(rows):
-    """Returns books_of(name): the set of distinct books carrying this category or any descendant of it.
+    """Returns books_of(name): the set of distinct visible books carrying this category or any descendant of it.
     Descendants are the children (parent link) and the categories whose section is this one, as in descendants()."""
     by_cat = {}
-    for b in frappe.get_all("BookClassification", filters={"parenttype": "Book"},
-                            fields=["parent", "category"], limit_page_length=0):
+    for b in frappe.db.sql(
+        """SELECT bc.parent, bc.category
+           FROM tabBookClassification bc
+           INNER JOIN tabBook b ON b.name = bc.parent AND b.global_visibility = 1
+           WHERE bc.parenttype = 'Book'""",
+        as_dict=True,
+    ):
         by_cat.setdefault(b.category, set()).add(b.parent)
     kids = {}
     for r in rows:
@@ -220,10 +225,11 @@ def _book_counter(rows):
 
 
 @frappe.whitelist(allow_guest=True)
-def filter_trees(lang=None):
+def filter_trees(lang=None, non_empty=0):
     """The three public filters, each a nested tree {name, label, children, books}:
     department (شعبہ → ذیلی شعبہ ...), subject (موضوع = section → ذیلی موضوع ...), form (قسم → ذیلی قسم).
-    books: how many distinct books sit under the node (see _book_counter)."""
+    books: how many distinct visible books sit under the node (see _book_counter).
+    When non_empty=1, nodes with 0 visible books are pruned recursively."""
     rows = frappe.get_all(
         "Book Category",
         fields=["name", "category_name", "category_name_ur", "parent_book_category", "section", "sort_order", "category_type"],
@@ -258,7 +264,17 @@ def filter_trees(lang=None):
                             "books": len(books_of(sec.name)),
                             "children": [{"name": r.name, "label": label(r.category_name, r.category_name_ur, lang),
                                           "books": len(books_of(r.name)), "children": build(r.name)} for r in roots]})
-    return {"department": build(dep) if dep else [], "subject": subject, "form": build(forms) if forms else []}
+    res = {"department": build(dep) if dep else [], "subject": subject, "form": build(forms) if forms else []}
+    if int(non_empty or 0) == 1:
+        def prune(nodes):
+            out = []
+            for n in nodes:
+                if (n.get("books") or 0) <= 0:
+                    continue
+                out.append({**n, "children": prune(n.get("children") or [])})
+            return out
+        res = {k: prune(v) for k, v in res.items()}
+    return res
 
 
 def related_map():
