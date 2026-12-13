@@ -2467,26 +2467,75 @@ _QURAN_TRANSLATORS = [
 
 def _extract_quran_signature(text):
     t = (text or "").translate(_URDU_DIGITS)
+    tl = t.lower()
     translator = ""
     for label, pat in _QURAN_TRANSLATORS:
         if pat.search(t):
             translator = label
             break
-    if re.search(r"پنج\s*سور|پنجسور|panj\s*sur|punj\s*sur", t, re.I):
+
+    tajweed = bool(re.search(r"تجوید|tajweed|tajweedi|colour[- ]?coded|color[- ]?coded", t, re.I))
+    part = ""
+
+    # 1. Panj Para (1-5, 6-10, 11-15, 16-20, 21-25, 26-30, or full 6-vol set)
+    if re.search(r"پنج\s*پار|panj\s*para|punj\s*para", t, re.I):
+        kind = "پنج پارہ"
+        if re.search(r"1\s*(?:تا|to|-)\s*5|اول|first\s*5", t, re.I):
+            part = "پنج پارہ اول (1 تا 5)"
+        elif re.search(r"6\s*(?:تا|to|-)\s*10|دوم", t, re.I):
+            part = "پنج پارہ دوم (6 تا 10)"
+        elif re.search(r"11\s*(?:تا|to|-)\s*15|سوم", t, re.I):
+            part = "پنج پارہ سوم (11 تا 15)"
+        elif re.search(r"16\s*(?:تا|to|-)\s*20|چہارم", t, re.I):
+            part = "پنج پارہ چہارم (16 تا 20)"
+        elif re.search(r"21\s*(?:تا|to|-)\s*25|پنجم", t, re.I):
+            part = "پنج پارہ پنجم (21 تا 25)"
+        elif re.search(r"26\s*(?:تا|to|-)\s*30|ششم|آخر", t, re.I):
+            part = "پنج پارہ ششم (26 تا 30)"
+        elif re.search(r"سیٹ|\bset\b|6\s*vol|6\s*جلد|مکمل", t, re.I):
+            part = "مکمل پنج پارہ سیٹ (6 حصے)"
+    # 2. Panj Surah / Wazaif / Qaida
+    elif re.search(r"پنج\s*سور|پنجسور|panj\s*sur|punj\s*sur", t, re.I):
         kind = "پنج سورہ"
+        part = "پنج سورہ"
     elif re.search(r"وظائف|وظیفہ|منزل|wazaif|wazifa|manzil", t, re.I):
         kind = "وظائف و منزل"
-    elif re.search(r"قاعدہ|qaida|noorani", t, re.I):
+        part = "منزل" if re.search(r"منزل|manzil", t, re.I) else ""
+    elif re.search(r"قاعدہ|qaida|qaidah|noorani", t, re.I):
         kind = "قاعدہ"
-    elif re.search(r"پارہ\s*سیٹ|سپارہ\s*سیٹ|30\s*پارے|تیس\s*پارے|سہ\s*پارہ|پارہ\s*\d+\s*تا\s*\d+|para\s*set", t, re.I):
+    # 3. Full 30-Para Set
+    elif re.search(r"پارہ\s*سیٹ|سپارہ\s*سیٹ|30\s*پارے|تیس\s*پارے|سہ\s*پارہ|para\s*set|sipara\s*set|30\s*paras?", t, re.I):
         kind = "پاروں کا سیٹ"
-    elif re.search(r"پارہ|سپارہ|\bpara\b|\bparah\b|\bjuz\b", t, re.I):
+        part = "30 پارے (مکمل سیٹ)"
+    # 4. Individual Para (Alif Lam Meem .. Amma)
+    elif re.search(r"پارہ|سپارہ|\bpara\b|\bparah\b|\bjuz\b|عم\s*پارہ|پارہ\s*عم|amma", t, re.I):
         kind = "پارہ"
+        if re.search(r"عم|amma|30", t, re.I):
+            part = "پارہ 30 (عم)"
+        elif re.search(r"الم\b|اول|first|\b1\b", t, re.I):
+            part = "پارہ 1 (الم)"
+        else:
+            mp = re.search(r"(?:پارہ|para|parah|juz)\s*(\d{1,2})\b", t, re.I)
+            if mp and 1 <= int(mp.group(1)) <= 30:
+                part = f"پارہ {int(mp.group(1))}"
+    # 5. Specific Surah (Yaseen, Baqarah, Rahman, Mulk, etc.)
     elif re.search(r"سورۃ|سورہ|سورتیں|یٰس|یس\s*شریف|\bsurah\b|yaseen|yasin", t, re.I):
         kind = "سورت / سورتیں"
+        if re.search(r"یٰس|یس\s*شریف|yaseen|yasin", t, re.I):
+            part = "سورۃ یٰس"
+        elif re.search(r"البقر|baqarah", t, re.I):
+            part = "سورۃ البقرہ"
+        elif re.search(r"الرحم|rahman", t, re.I):
+            part = "سورۃ الرحمٰن"
+        elif re.search(r"الملک|mulk", t, re.I):
+            part = "سورۃ الملک"
+        elif re.search(r"الکہف|kahf", t, re.I):
+            part = "سورۃ الکہف"
+        elif re.search(r"الفاتح|fatih", t, re.I):
+            part = "سورۃ الفاتحہ"
     elif re.search(r"حافظی|hafizi|hifz", t, re.I):
         kind = "حافظی"
-    elif re.search(r"تجوید|tajweed|tajweedi", t, re.I):
+    elif tajweed:
         kind = "تجویدی"
     elif translator or re.search(r"مترجم|ترجمہ|translat|tarjum", t, re.I):
         kind = "مترجم قرآن"
@@ -2494,23 +2543,24 @@ def _extract_quran_signature(text):
         kind = "معرّیٰ"
     else:
         kind = "مکمل قرآن"
+
     m_line = re.search(r"(\d{1,2})\s*(?:لائن|سطری|line|lines)", t, re.I)
     lines = f"{m_line.group(1)} لائن" if m_line else ""
-    return {"translator": translator, "kind": kind, "lines": lines}
+    return {"translator": translator, "kind": kind, "part": part, "lines": lines, "tajweed": tajweed}
 
 
 @frappe.whitelist(allow_guest=True)
 def cross_publisher_quran_matches(book_id):
-    """Find matching Quran editions across ALL publishers for the same translator / kind / lines."""
+    """Find matching Quran editions across ALL publishers for the same translator / kind / exact part."""
     if not book_id or not frappe.db.exists("Book", book_id):
-        return {"signature": {}, "publishers": [], "matches": []}
+        return {"signature": {}, "publishers": [], "matches": [], "total": 0}
     book = frappe.db.get_value(
         "Book", book_id,
-        ["name", "title", "title_en", "author", "publisher", "item_world", "description"],
+        ["name", "title", "title_en", "author", "publisher", "item_world"],
         as_dict=True,
     )
     if not book or book.item_world != "قرآن کریم":
-        return {"signature": {}, "publishers": [], "matches": []}
+        return {"signature": {}, "publishers": [], "matches": [], "total": 0}
 
     sig = _extract_quran_signature(" ".join([
         book.name or "", book.title or "", book.title_en or "", book.author or "",
@@ -2518,7 +2568,7 @@ def cross_publisher_quran_matches(book_id):
 
     all_quran = frappe.db.sql("""
         SELECT b.name, b.title, b.title_en, b.author, b.publisher, p.business_name AS publisher_name,
-               b.set_mrp, b.binding, b.size, b.dimensions, b.page_count, b.cover_image
+               b.set_mrp, b.binding, b.size, b.dimensions, b.page_count
         FROM `tabBook` b
         JOIN `tabBusinessProfile` p ON p.name = b.publisher
         WHERE b.item_world = 'قرآن کریم' AND b.global_visibility = 1 AND b.name != %s
@@ -2534,6 +2584,8 @@ def cross_publisher_quran_matches(book_id):
         else:
             if rsig["kind"] != sig["kind"]:
                 continue
+            if sig["part"] and rsig["part"] != sig["part"]:
+                continue
             if sig["lines"] and rsig["lines"] and rsig["lines"] != sig["lines"]:
                 continue
 
@@ -2546,6 +2598,8 @@ def cross_publisher_quran_matches(book_id):
             "publisher_name": pub_name,
             "translator": rsig["translator"],
             "kind": rsig["kind"],
+            "part": rsig["part"],
+            "tajweed": rsig["tajweed"],
             "lines": rsig["lines"],
             "price": row.set_mrp or None,
             "binding": row.binding or "",
@@ -2553,7 +2607,13 @@ def cross_publisher_quran_matches(book_id):
             "pages": row.page_count or None,
         })
 
-    matches.sort(key=lambda m: (m["price"] is None, m["price"] or 0, m["publisher_name"]))
+    # If the source book is Tajweedi, show Tajweedi matches first while still including non-Tajweedi matches
+    matches.sort(key=lambda m: (
+        0 if (not sig["tajweed"] or m["tajweed"]) else 1,
+        m["price"] is None,
+        m["price"] or 0,
+        m["publisher_name"],
+    ))
     publishers = [{"name": k, "count": v} for k, v in sorted(pub_counts.items(), key=lambda kv: -kv[1])]
     return {
         "signature": sig,
