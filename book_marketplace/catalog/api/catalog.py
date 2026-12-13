@@ -2547,11 +2547,11 @@ def cross_publisher_quran_matches(book_id):
 def get_sitemap_ids():
     """Return compact [id, modified_iso] lists for dynamic XML sitemaps."""
     books = frappe.db.sql(
-        "SELECT name, DATE_FORMAT(modified, '%%Y-%%m-%%d') AS mod_date FROM `tabBook` WHERE global_visibility = 1 ORDER BY modified DESC",
+        "SELECT name, DATE_FORMAT(modified, '%Y-%m-%d') AS mod_date FROM `tabBook` WHERE global_visibility = 1 ORDER BY modified DESC",
         as_list=True,
     )
     authors = frappe.db.sql(
-        "SELECT name, DATE_FORMAT(modified, '%%Y-%%m-%%d') AS mod_date FROM `tabAuthor Profile` ORDER BY modified DESC",
+        "SELECT name, DATE_FORMAT(modified, '%Y-%m-%d') AS mod_date FROM `tabAuthor Profile` ORDER BY modified DESC",
         as_list=True,
     ) if frappe.db.table_exists("Author Profile") else []
     return {"books": books, "authors": authors}
