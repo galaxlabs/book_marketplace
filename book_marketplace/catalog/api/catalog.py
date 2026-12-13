@@ -1583,7 +1583,7 @@ def store_cities():
 
 
 @frappe.whitelist(allow_guest=True)
-def get_filters(world=None, text=None):
+def get_filters(world=None, text=None, facet=None):
     cats = frappe.get_all(
         "Book Category", filters={"category_type": "Subject", "section": ["is", "set"]},
         fields=["name", "category_name", "parent_book_category"], order_by="category_name asc",
@@ -1596,6 +1596,18 @@ def get_filters(world=None, text=None):
     if world:
         conds.append("b.item_world = %s")
         params.append(world)
+    if facet:
+        from book_marketplace.catalog.api.book_facts import books_for_facet
+        fb = books_for_facet(facet)
+        if fb is not None:
+            if not fb:
+                return {
+                    "subjects": subjects,
+                    "languages": [l.language for l in languages if l.language],
+                    "publishers": [],
+                }
+            conds.append(f"b.name IN ({','.join(['%s']*len(fb))})")
+            params.extend(list(fb))
     if text and text.strip():
         like = f"%{text.strip()}%"
         conds.append("""(b.title LIKE %s OR b.title_en LIKE %s OR b.author LIKE %s OR b.name LIKE %s
@@ -1603,8 +1615,14 @@ def get_filters(world=None, text=None):
         params.extend([like, like, like, like, like, like])
     where_sql = " and ".join(conds)
     pubs = frappe.db.sql(
-        f"""select p.name, p.business_name, count(*) as books from tabBook b join tabBusinessProfile p on p.name = b.publisher
-           where {where_sql} group by p.name, p.business_name order by books desc""", tuple(params), as_dict=True)
+        f"""select p.name, p.business_name,
+               GREATEST(count(distinct b.name), coalesce(sum(case when vc.cnt > 0 then vc.cnt else 1 end), count(*))) as books
+            from tabBook b
+            join tabBusinessProfile p on p.name = b.publisher
+            left join (select parent, count(*) as cnt from tabBookVariant group by parent) vc on vc.parent = b.name
+            where {where_sql}
+            group by p.name, p.business_name
+            order by books desc""", tuple(params), as_dict=True)
     return {
         "subjects": subjects,
         "languages": [l.language for l in languages if l.language],
@@ -2216,7 +2234,9 @@ def quran_part(text):
             return f"پارہ {n}"
     m = re.search(r"پارہ\s*(\d{1,2})(?!\d)|(\d{1,2})\s*(?:واں|ویں)?\s*پارہ", t)
     if m and not re.search(r"سطری|لائن", t[max(0, (m.start() or 0) - 1):m.end() + 6]):
-        return f"پارہ {int(m.group(1) or m.group(2))}"
+        pnum = int(m.group(1) or m.group(2))
+        if 1 <= pnum <= 30:
+            return f"پارہ {pnum}"
     if re.search(r"پنج ?سورہ", t):
         return "پنج سورہ"
     if re.search(r"یٰس|یس شریف|سورۃ یس|سورہ یس|yaseen|yasin", t, re.I):
