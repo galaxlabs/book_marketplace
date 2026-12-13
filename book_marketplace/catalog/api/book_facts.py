@@ -94,6 +94,7 @@ def book_facts(book, lang=None):
     if not book or not frappe.db.exists("Book", book):
         return {"groups": []}
     b = frappe.db.get_value("Book", book, ["name", "language", "page_count", "composition_year", "publication_year", "isbn", "volume_count",
+                                           "size", "dimensions", "binding", "paper", "colours", "print_type", "weight", "edition",
                                            "global_visibility", "article_number"], as_dict=True)
     world = frappe.db.get_value("Book", book, "item_world") if frappe.db.has_column("Book", "item_world") else None
     groups = []
@@ -128,6 +129,10 @@ def book_facts(book, lang=None):
     if edition:
         groups.append({"title": "ایڈیشن کی خصوصیات", "facts": edition})
 
+    BIND_UR = {"Paperback": "پیپر بیک", "Hardcover": "مجلد (ہارڈ بائنڈنگ)", "Spiral": "اسپائرل", "Flexi Bind": "فلیکسی بائنڈ", "Board Book": "بورڈ بک", "مجلد": "مجلد"}
+    PAPER_UR = {"Art Paper": "آرٹ پیپر", "Art Card": "آرٹ کارڈ", "White Offset Paper": "سفید آفسٹ", "Imported Paper": "امپورٹڈ پیپر", "Cream Paper": "کریم پیپر", "Yellow Paper": "زرد کاغذ", "Bible Paper": "بائبل پیپر", "Newsprint": "نیوزپرنٹ", "Bleach Card": "بلیچ کارڈ"}
+    COLOUR_UR = {"1 colour (black)": "ایک رنگ", "2 colours": "دو رنگہ", "Full colour (4 colours)": "چار رنگہ (رنگین)"}
+    ed_attrs = {f["label"] for f in edition}
     facts = []
     if b.language:
         facts.append(_fact("زبان", LANG_UR.get(b.language, b.language), link={"language": b.language}))
@@ -135,6 +140,19 @@ def book_facts(book, lang=None):
         facts.append(_fact("جلدیں", b.volume_count))
     if b.page_count:
         facts.append(_fact("صفحات", b.page_count))
+    if b.size and "سائز" not in ed_attrs:
+        facts.append(_fact("سائز", b.size))
+    elif b.dimensions and "سائز" not in ed_attrs:
+        facts.append(_fact("سائز", b.dimensions))
+    if b.binding and "جلد کا معیار" not in ed_attrs:
+        facts.append(_fact("جلد کا معیار", BIND_UR.get(b.binding, b.binding), link={"binding": b.binding}))
+    if b.paper and "کاغذ کا معیار" not in ed_attrs:
+        facts.append(_fact("کاغذ کا معیار", PAPER_UR.get(b.paper, b.paper)))
+    if b.colours and "طباعت کے رنگ" not in ed_attrs:
+        facts.append(_fact("طباعت کے رنگ", COLOUR_UR.get(b.colours, b.colours)))
+    if b.weight:
+        w = int(b.weight) if float(b.weight) == int(b.weight) else b.weight
+        facts.append(_fact("وزن", f"{w} گرام"))
     comp_year = (getattr(b, "composition_year", None) or work_comp_year or "").strip() if (getattr(b, "composition_year", None) or work_comp_year) else ""
     if comp_year:
         facts.append(_fact("سنِ تالیف", comp_year))
@@ -178,8 +196,8 @@ def _variants_one(facet):
         return None
     attr, value = facet[5:].split("=", 1)
     out = {}
-    for parent, name in frappe.db.sql("""select v.parent, v.variant_name from `tabBook Variant Attribute` a
-            join tabBookVariant v on v.parent = a.parent and v.variant_key = a.variant_key
+    for parent, name in frappe.db.sql("""select a.parent, v.variant_name from `tabBook Variant Attribute` a
+            left join tabBookVariant v on v.parent = a.parent and v.variant_key = a.variant_key
             where a.parenttype='Book' and a.attribute=%s and a.attribute_value=%s""", (attr, value)):
         out.setdefault(parent, set()).add(name or "")
     return out
