@@ -2453,7 +2453,7 @@ _QURAN_TRANSLATORS = [
     ("کنز الایمان", re.compile(r"کنز\s*الایمان|kanz[- ]?ul[- ]?iman|احمد رضا|ahmad raza", re.I)),
     ("اشرف علی تھانوی", re.compile(r"تھانوی|بیان\s*القرآن|thanvi|thanwi|ashraf ali", re.I)),
     ("فتح محمد جالندھری", re.compile(r"فتح\s*محمد|جالندھری|jalandhari|fateh muhammad", re.I)),
-    ("محمود الحسن / عثمانی", re.compile(r"محمود\s*الحسن|شیخ\s*الہند|شبیر\s*احمد\s*عثمانی|usmani", re.I)),
+    ("محمود الحسن / عثمانی", re.compile(r"محمود\s*الحسن|شیخ\s*الہند|شبیر\s*احمد\s*عثمانی|تفسیر\s*عثمانی|shabbir.*usmani", re.I)),
     ("محمد جوناگڑھی", re.compile(r"جوناگڑھی|junagarhi|junagadhi", re.I)),
     ("عرفان القرآن", re.compile(r"عرفان\s*القرآن|طاہر\s*القادری|irfan[- ]?ul[- ]?quran", re.I)),
     ("تفہیم القرآن", re.compile(r"تفہیم\s*القرآن|مودودی|maududi|tafheem", re.I)),
@@ -2563,7 +2563,8 @@ def _extract_quran_signature(text):
 
     m_line = re.search(r"(\d{1,2})\s*(?:لائن|سطری|line|lines)", t, re.I)
     lines = f"{m_line.group(1)} لائن" if m_line else ""
-    return {"translator": translator, "kind": kind, "part": part, "lines": lines, "tajweed": tajweed}
+    translated = bool(translator or (not re.search(r"معر[یٰ]|without\s*trans", t, re.I) and re.search(r"ترجمہ|مترجم|translat|tarjum|urdu|english", t, re.I)))
+    return {"translator": translator, "kind": kind, "part": part, "lines": lines, "tajweed": tajweed, "translated": translated}
 
 
 @frappe.whitelist(allow_guest=True)
@@ -2600,6 +2601,8 @@ def cross_publisher_quran_matches(book_id):
                 continue
         else:
             if rsig["kind"] != sig["kind"]:
+                continue
+            if rsig["translated"] != sig["translated"]:
                 continue
             if sig["part"] and rsig["part"] != sig["part"]:
                 continue
