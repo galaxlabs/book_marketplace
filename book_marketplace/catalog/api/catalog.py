@@ -2588,7 +2588,7 @@ def cross_publisher_quran_matches(book_id):
 
     all_quran = frappe.db.sql("""
         SELECT b.name, b.title, b.title_en, b.author, b.publisher, p.business_name AS publisher_name,
-               b.set_mrp, b.binding, b.size, b.dimensions, b.page_count
+               b.set_mrp, b.binding, b.size, b.dimensions, b.page_count, b.article_number
         FROM `tabBook` b
         JOIN `tabBusinessProfile` p ON p.name = b.publisher
         WHERE b.item_world = 'قرآن کریم' AND b.global_visibility = 1 AND b.name != %s
@@ -2632,6 +2632,7 @@ def cross_publisher_quran_matches(book_id):
             "tajweed": rsig["tajweed"],
             "lines": rsig["lines"],
             "price": row.set_mrp or None,
+            "article_number": row.article_number or "",
             "binding": row.binding or "",
             "size": row.dimensions or row.size or "",
             "pages": row.page_count or None,
