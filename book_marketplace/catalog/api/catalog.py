@@ -1580,7 +1580,7 @@ def store_cities():
 
 
 @frappe.whitelist(allow_guest=True)
-def get_filters():
+def get_filters(world=None):
     cats = frappe.get_all(
         "Book Category", filters={"category_type": "Subject", "section": ["is", "set"]},
         fields=["name", "category_name", "parent_book_category"], order_by="category_name asc",
@@ -1588,9 +1588,11 @@ def get_filters():
     )
     subjects = [{"name": c.name, "subject_name": c.category_name, "parent_subject": c.parent_book_category} for c in cats]
     languages = frappe.get_all("Book", fields=["language"], distinct=1)
+    world_sql = " and b.item_world = %s" if world else ""
+    params = (world,) if world else ()
     pubs = frappe.db.sql(
-        """select p.name, p.business_name, count(*) as books from tabBook b join tabBusinessProfile p on p.name = b.publisher
-           where b.global_visibility = 1 group by p.name, p.business_name order by books desc""", as_dict=True)
+        f"""select p.name, p.business_name, count(*) as books from tabBook b join tabBusinessProfile p on p.name = b.publisher
+           where b.global_visibility = 1{world_sql} group by p.name, p.business_name order by books desc""", params, as_dict=True)
     return {
         "subjects": subjects,
         "languages": [l.language for l in languages if l.language],
