@@ -2594,8 +2594,16 @@ def cross_publisher_quran_matches(book_id):
 
     matches = []
     pub_counts = {}
+    attr_lines = dict(frappe.db.sql("""
+        SELECT parent, MAX(attribute_value) FROM `tabBook Variant Attribute`
+        WHERE attribute='لائن' GROUP BY parent
+    """))
+    if not sig["lines"] and book.name in attr_lines:
+        sig["lines"] = attr_lines[book.name]
     for row in all_quran:
         rsig = _extract_quran_signature(" ".join([row.name or "", row.title or "", row.title_en or "", row.author or ""]))
+        if not rsig["lines"] and row.name in attr_lines:
+            rsig["lines"] = attr_lines[row.name]
         if sig["translator"]:
             if rsig["translator"] != sig["translator"]:
                 continue
@@ -2635,9 +2643,15 @@ def cross_publisher_quran_matches(book_id):
         m["publisher_name"],
     ))
     publishers = [{"name": k, "count": v} for k, v in sorted(pub_counts.items(), key=lambda kv: -kv[1])]
+    line_counts = {}
+    for m in matches:
+        if m["lines"]:
+            line_counts[m["lines"]] = line_counts.get(m["lines"], 0) + 1
+    lines_list = [{"name": k, "count": v} for k, v in sorted(line_counts.items(), key=lambda kv: -kv[1])]
     return {
         "signature": sig,
         "publishers": publishers,
+        "lines": lines_list,
         "matches": matches[:80],
         "total": len(matches),
     }
