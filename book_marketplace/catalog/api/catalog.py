@@ -1285,7 +1285,8 @@ def _catalog_rows(store, items):
             filters={"name": ["in", book_ids]},
             fields=[
                 "name", "title", "title_ur", "title_en", "subtitle", "author", "book_type", "set_mrp",
-                "language", "binding", "genre", "religious_segment", "introduction",
+                "language", "binding", "genre", "religious_segment", "introduction", "description",
+                "cover_image", "item_world", "item_type", "edition",
                 "page_count", "weight", "colours", "dimensions",
                 "publisher", "own_discount", "discount_percent", "is_discontinued", "owner_profile", "availability",
             ],
@@ -1368,8 +1369,19 @@ def _catalog_rows(store, items):
                                          book.set_mrp if book else None, item.selling_price, item.book, _prices=pub_prices)
             pv = price_view(general, item.discount_percent)
         variant_title = v_row.variant_name_urdu if v_row else None
+        q_lines = ""
+        if book:
+            _ltxt = f"{variant_title or ''} {book.title or ''} {book.title_en or ''} {book.edition or ''} {(book.description or '')[:500]}"
+            _lm = re.search(r"\b(9|11|12|13|15|16|18)\s*[-–]?\s*(?:سطری|سطر|لائن|lines?)\b", _ltxt, re.I)
+            if _lm:
+                q_lines = _lm.group(1)
         catalog.append({
             "advertised": bool(item.get("is_advertised")),
+            "cover_image": (book.cover_image or "") if book else "",
+            "item_world": (getattr(book, "item_world", None) or "کتاب") if book else "کتاب",
+            "item_type": (getattr(book, "item_type", None) or "Book") if book else "Book",
+            "edition": (book.edition or "") if book else "",
+            "quran_lines": q_lines,
             "item_name": item.name,
             "book_id": item.book,
             "title": variant_title or (book.title if book else ""),
