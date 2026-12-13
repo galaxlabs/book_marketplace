@@ -1856,7 +1856,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
         filters=book_filters,
         or_filters=or_filters,
         fields=["name", "title", "title_ur", "title_en", "subtitle", "author", "author_en", "book_type", "language",
-                "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
+                "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition", "article_number", "size", "dimensions", "binding",
                 "own_discount", "discount_percent", "is_discontinued", "sharh_of"],
         order_by="modified desc",
         limit_page_length=0,
@@ -1870,7 +1870,9 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
             "select distinct parent from tabBookVariant where variant_name_urdu like %s or variant_name like %s",
             (f"%{q}%", f"%{q}%")))
         extra |= set(frappe.db.sql_list(
-            "select distinct book from `tabBusiness Catalog Item` where article_code=%s and is_active=1", (q,)))
+            "select distinct name from `tabBook` where article_number like %s", (f"%{q}%",)))
+        extra |= set(frappe.db.sql_list(
+            "select distinct book from `tabBusiness Catalog Item` where article_code like %s and is_active=1", (f"%{q}%",)))
         extra -= {b.name for b in books}
         if extra:
             more_filters = {k: v for k, v in book_filters.items() if k != "name"}
@@ -1882,7 +1884,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
                 books = list(books) + frappe.get_all(
                     "Book", filters=more_filters,
                     fields=["name", "title", "title_ur", "title_en", "subtitle", "author", "author_en", "book_type", "language",
-                            "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
+                            "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition", "article_number", "size", "dimensions", "binding",
                             "own_discount", "discount_percent", "is_discontinued", "sharh_of"],
                     limit_page_length=0)
     if with_commentaries and books:
@@ -1893,7 +1895,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
             books = list(books) + frappe.get_all(
                 "Book", filters={"name": ["in", missing_texts], "global_visibility": 1},
                 fields=["name", "title", "title_ur", "title_en", "subtitle", "author", "author_en", "book_type", "language",
-                        "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
+                        "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition", "article_number", "size", "dimensions", "binding",
                         "own_discount", "discount_percent", "is_discontinued", "sharh_of"])
         # commentaries of the books found join the results; the store shows them under their text
         # Fetch the small set of visible commentaries once instead of passing 28k+ names in SQL IN / NOT IN.
@@ -1916,7 +1918,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
             "Book",
             filters={"sharh_of": ["is", "set"], "global_visibility": 1},
             fields=["name", "title", "title_ur", "title_en", "subtitle", "author", "author_en", "book_type", "language",
-                    "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
+                    "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition", "article_number", "size", "dimensions", "binding",
                     "own_discount", "discount_percent", "is_discontinued", "sharh_of"],
             limit_page_length=0,
         )
