@@ -2503,11 +2503,28 @@ def _extract_quran_signature(text):
         part = "منزل" if re.search(r"منزل|manzil", t, re.I) else ""
     elif re.search(r"قاعدہ|qaida|qaidah|noorani", t, re.I):
         kind = "قاعدہ"
-    # 3. Full 30-Para Set
+    # 3. Multi-Para Ranges (e.g. Para 1 to 10, Para 1 to 5, Parah 11 to 15) BEFORE single Para
+    elif re.search(r"(?:پارہ|سپارہ|para|parah|juz)\s*0?\d{1,2}\s*(?:تا|to|-)\s*0?\d{1,2}", t, re.I):
+        mr = re.search(r"(?:پارہ|سپارہ|para|parah|juz)\s*0?(\d{1,2})\s*(?:تا|to|-)\s*0?(\d{1,2})", t, re.I)
+        a, b_num = int(mr.group(1)), int(mr.group(2))
+        span = b_num - a + 1
+        if span == 5:
+            kind = "پنج پارہ"
+            part = f"پنج پارہ (پارہ {a} تا {b_num})"
+        elif span == 10:
+            kind = "دس پارے"
+            part = f"دس پارے (پارہ {a} تا {b_num})"
+        elif span == 30:
+            kind = "پاروں کا سیٹ"
+            part = "30 پارے (مکمل سیٹ)"
+        else:
+            kind = "پاروں کا سیٹ"
+            part = f"پارہ {a} تا {b_num}"
+    # 4. Full 30-Para Set
     elif re.search(r"پارہ\s*سیٹ|سپارہ\s*سیٹ|30\s*پارے|تیس\s*پارے|سہ\s*پارہ|para\s*set|sipara\s*set|30\s*paras?", t, re.I):
         kind = "پاروں کا سیٹ"
         part = "30 پارے (مکمل سیٹ)"
-    # 4. Individual Para (Alif Lam Meem .. Amma)
+    # 5. Individual Para (Alif Lam Meem .. Amma)
     elif re.search(r"پارہ|سپارہ|\bpara\b|\bparah\b|\bjuz\b|عم\s*پارہ|پارہ\s*عم|amma", t, re.I):
         kind = "پارہ"
         if re.search(r"عم|amma|30", t, re.I):
