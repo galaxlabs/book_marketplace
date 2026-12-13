@@ -1781,12 +1781,20 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
 
     from book_marketplace.catalog.api.classification import book_names_for_categories, descendants
 
+    sharh_pairs = None
+    if with_commentaries and any((subject, category, department, form)):
+        sharh_pairs = frappe.db.sql(
+            "select name, sharh_of from tabBook where ifnull(sharh_of, '') != ''",
+            as_dict=True,
+        )
+
     for picked in (subject, category, department, form):
         if picked:
             picked_books = book_names_for_categories([picked])
-            if with_commentaries and picked_books:
+            if with_commentaries and picked_books and sharh_pairs:
                 # a commentary (شرح) shows with its text, so it takes the text's darja and department
-                extra = set(frappe.get_all("Book", filters={"sharh_of": ["in", picked_books]}, pluck="name", limit_page_length=0))
+                picked_set = set(picked_books)
+                extra = {r.name for r in sharh_pairs if r.sharh_of in picked_set}
                 if extra and frappe.db.get_value("Book Category", picked, "category_type") == "Department":
                     # a commentary with a darja of its own elsewhere belongs to that darja, not to this one
                     inside = descendants([picked])
@@ -1795,15 +1803,21 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
                            where c.parent in %(b)s and k.category_type = 'Department' and k.is_group = 0
                            and c.category not in %(inside)s""", {"b": tuple(extra), "inside": tuple(inside)}, as_dict=True)}
                     extra -= own_elsewhere
-                picked_books = list(set(picked_books) | extra)
+                picked_books = list(picked_set | extra)
             if not picked_books:
                 return []
             existing = book_filters.get("name")
             if existing:
-                picked_books = [n for n in picked_books if n in existing[1]]
+                existing_set = set(existing[1])
+                picked_books = [n for n in picked_books if n in existing_set]
                 if not picked_books:
                     return []
             book_filters["name"] = ["in", picked_books]
+
+    large_name_set = None
+    if isinstance(book_filters.get("name"), list) and book_filters["name"][0] == "in" and len(book_filters["name"][1]) > 1500:
+        # Large SQL IN (...) lists (e.g. 16k+ subject books) stall MariaDB & PyMySQL; filter in Python in ~3ms.
+        large_name_set = set(book_filters.pop("name")[1])
 
     books = frappe.get_all(
         "Book",
@@ -1815,6 +1829,8 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
         order_by="modified desc",
         limit_page_length=0,
     )
+    if large_name_set is not None:
+        books = [b for b in books if b.name in large_name_set]
     if text and text.strip():
         # a publisher's own title for its variant, or its article number, finds the item too
         q = text.strip()
@@ -1848,32 +1864,49 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
                         "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
                         "own_discount", "discount_percent", "is_discontinued", "sharh_of"])
         # commentaries of the books found join the results; the store shows them under their text
-        have = [b.name for b in books]
+        # Fetch the small set of visible commentaries once instead of passing 28k+ names in SQL IN / NOT IN.
+        have_set = {b.name for b in books}
         skip = set()
         if department:
             # a commentary with a darja of its own elsewhere belongs to that darja, not to this department view
             inside = tuple(descendants([department]))
-            skip = {r.parent for r in frappe.db.sql(
-                """select c.parent from tabBookClassification c join `tabBook Category` k on k.name = c.category
-                   where k.category_type = 'Department' and k.is_group = 0 and c.category not in %(inside)s
-                   and c.parent in (select name from tabBook where sharh_of in %(have)s)""",
-                {"inside": inside, "have": tuple(have)}, as_dict=True)}
-        books = list(books) + frappe.get_all(
+            dept_rows = frappe.db.sql(
+                """select c.parent, bk.sharh_of from tabBookClassification c
+                   join `tabBook Category` k on k.name = c.category
+                   join tabBook bk on bk.name = c.parent
+                   where bk.global_visibility = 1 and ifnull(bk.sharh_of, '') != ''
+                   and k.category_type = 'Department' and k.is_group = 0
+                   and c.category not in %(inside)s""",
+                {"inside": inside}, as_dict=True,
+            )
+            skip = {r.parent for r in dept_rows if r.sharh_of in have_set}
+        all_commentaries = frappe.get_all(
             "Book",
-            filters={"sharh_of": ["in", have], "name": ["not in", list(have) + list(skip)], "global_visibility": 1},
+            filters={"sharh_of": ["is", "set"], "global_visibility": 1},
             fields=["name", "title", "title_ur", "title_en", "subtitle", "author", "author_en", "book_type", "language",
                     "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
                     "own_discount", "discount_percent", "is_discontinued", "sharh_of"],
-            limit_page_length=500,
+            limit_page_length=0,
         )
+        added = [c for c in all_commentaries if c.sharh_of in have_set and c.name not in have_set and c.name not in skip]
+        books = list(books) + added[:500]
     if not books:
         return []
 
     book_names = [b.name for b in books]
-    # raw SQL: frappe's get_all parses a very long IN list, which took most of the time
-    items = frappe.db.sql(
-        "select book, business_profile, selling_price, discount_percent, article_code, variant_name from `tabBusiness Catalog Item` "
-        "where is_active = 1 and book in %(books)s", {"books": tuple(book_names)}, as_dict=True) if book_names else []
+    book_name_set = set(book_names)
+    if not book_names:
+        items = []
+    elif len(book_names) > 1500:
+        all_active = frappe.db.sql(
+            "select book, business_profile, selling_price, discount_percent, article_code, variant_name from `tabBusiness Catalog Item` where is_active = 1",
+            as_dict=True,
+        )
+        items = [it for it in all_active if it.book in book_name_set]
+    else:
+        items = frappe.db.sql(
+            "select book, business_profile, selling_price, discount_percent, article_code, variant_name from `tabBusiness Catalog Item` "
+            "where is_active = 1 and book in %(books)s", {"books": tuple(book_names)}, as_dict=True)
     if facet:
         # an edition attribute: only the offers of the editions (variants) that carry it
         from book_marketplace.catalog.api.book_facts import variants_for_facet
@@ -1888,11 +1921,19 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
     pub_set = {b.publisher for b in books if b.publisher}
     pub_prices = {}
     if pub_set and book_names:
-        for r in frappe.db.sql(
-                "select book, business_profile, selling_price from `tabBusiness Catalog Item` "
-                "where book in %(books)s and business_profile in %(profiles)s",
-                {"books": tuple(book_names), "profiles": tuple(pub_set)}, as_dict=True):
-            pub_prices.setdefault((r.business_profile, r.book), r.selling_price)
+        if len(book_names) > 1500:
+            for r in frappe.db.sql(
+                    "select book, business_profile, selling_price from `tabBusiness Catalog Item` "
+                    "where business_profile in %(profiles)s",
+                    {"profiles": tuple(pub_set)}, as_dict=True):
+                if r.book in book_name_set:
+                    pub_prices.setdefault((r.business_profile, r.book), r.selling_price)
+        else:
+            for r in frappe.db.sql(
+                    "select book, business_profile, selling_price from `tabBusiness Catalog Item` "
+                    "where book in %(books)s and business_profile in %(profiles)s",
+                    {"books": tuple(book_names), "profiles": tuple(pub_set)}, as_dict=True):
+                pub_prices.setdefault((r.business_profile, r.book), r.selling_price)
     profiles = list({i.business_profile for i in items})
     stores = frappe.get_all(
         "BusinessStore",
@@ -1909,12 +1950,20 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
 
     stock = {}
     if book_names:
-        for r in frappe.db.sql(
-            "select business_profile, book, sum(quantity) from `tabStockLedger` "
-            "where state = 'Available' and book in %(books)s group by business_profile, book",
-            {"books": book_names},
-        ):
-            stock[(r[0], r[1])] = int(r[2] or 0)
+        if len(book_names) > 1500:
+            for r in frappe.db.sql(
+                "select business_profile, book, sum(quantity) from `tabStockLedger` "
+                "where state = 'Available' group by business_profile, book"
+            ):
+                if r[1] in book_name_set:
+                    stock[(r[0], r[1])] = int(r[2] or 0)
+        else:
+            for r in frappe.db.sql(
+                "select business_profile, book, sum(quantity) from `tabStockLedger` "
+                "where state = 'Available' and book in %(books)s group by business_profile, book",
+                {"books": book_names},
+            ):
+                stock[(r[0], r[1])] = int(r[2] or 0)
 
     offers_by_book = {}
     for item in items:
