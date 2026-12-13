@@ -52,12 +52,15 @@ def get_book(book_id):
     is_multi = book.book_type == "Multi Volume"
     loose_volumes = [v for v in volumes if v.loose_sale] if is_multi else []
     stock_summary = get_stock_summary(book_id, volumes)
+    _slim = lambda d: {k: v for k, v in d.items() if k not in ("creation", "modified_by", "owner", "docstatus", "parenttype", "parentfield", "doctype")}
+    book_dict = _slim(book.as_dict())
+    book_dict.pop("variants", None)
     return {
-        "book": book.as_dict(),
-        "subjects": [s.as_dict() for s in subjects],
-        "volumes": [v.as_dict() for v in volumes] if is_multi else [],
-        "variants": [v.as_dict() for v in variants],
-        "loose_volumes": [v.as_dict() for v in loose_volumes],
+        "book": book_dict,
+        "subjects": [_slim(s.as_dict()) for s in subjects],
+        "volumes": [_slim(v.as_dict()) for v in volumes] if is_multi else [],
+        "variants": [{"variant_key": v.variant_key, "variant_name": v.variant_name, "variant_name_urdu": v.variant_name_urdu} for v in variants[:30]],
+        "loose_volumes": [_slim(v.as_dict()) for v in loose_volumes],
         "is_multi_volume": is_multi,
         "volume_count": len(volumes) if is_multi else 0,
         "stock_summary": stock_summary,
@@ -1580,7 +1583,7 @@ def store_cities():
 
 
 @frappe.whitelist(allow_guest=True)
-def get_filters(world=None):
+def get_filters(world=None, text=None):
     cats = frappe.get_all(
         "Book Category", filters={"category_type": "Subject", "section": ["is", "set"]},
         fields=["name", "category_name", "parent_book_category"], order_by="category_name asc",
@@ -1588,11 +1591,20 @@ def get_filters(world=None):
     )
     subjects = [{"name": c.name, "subject_name": c.category_name, "parent_subject": c.parent_book_category} for c in cats]
     languages = frappe.get_all("Book", fields=["language"], distinct=1)
-    world_sql = " and b.item_world = %s" if world else ""
-    params = (world,) if world else ()
+    conds = ["b.global_visibility = 1"]
+    params = []
+    if world:
+        conds.append("b.item_world = %s")
+        params.append(world)
+    if text and text.strip():
+        like = f"%{text.strip()}%"
+        conds.append("""(b.title LIKE %s OR b.title_en LIKE %s OR b.author LIKE %s OR b.name LIKE %s
+            OR EXISTS (SELECT 1 FROM `tabBookVariant` bv WHERE bv.parent = b.name AND (bv.variant_name LIKE %s OR bv.variant_name_urdu LIKE %s)))""")
+        params.extend([like, like, like, like, like, like])
+    where_sql = " and ".join(conds)
     pubs = frappe.db.sql(
         f"""select p.name, p.business_name, count(*) as books from tabBook b join tabBusinessProfile p on p.name = b.publisher
-           where b.global_visibility = 1{world_sql} group by p.name, p.business_name order by books desc""", params, as_dict=True)
+           where {where_sql} group by p.name, p.business_name order by books desc""", tuple(params), as_dict=True)
     return {
         "subjects": subjects,
         "languages": [l.language for l in languages if l.language],
@@ -2415,3 +2427,131 @@ def add_quran_edition(profile_id, kind, lines=None, part=None, size=None, bindin
     doc.article_code = code or None
     doc.insert(ignore_permissions=True)
     return {"name": doc.name, "book": QURAN_ITEM, "variant": variant, "title": title, "status": "added"}
+
+
+_QURAN_TRANSLATORS = [
+    ("کنز الایمان", re.compile(r"کنز\s*الایمان|kanz[- ]?ul[- ]?iman|احمد رضا|ahmad raza", re.I)),
+    ("اشرف علی تھانوی", re.compile(r"تھانوی|بیان\s*القرآن|thanvi|thanwi|ashraf ali", re.I)),
+    ("فتح محمد جالندھری", re.compile(r"فتح\s*محمد|جالندھری|jalandhari|fateh muhammad", re.I)),
+    ("محمود الحسن / عثمانی", re.compile(r"محمود\s*الحسن|شیخ\s*الہند|شبیر\s*احمد\s*عثمانی|usmani", re.I)),
+    ("محمد جوناگڑھی", re.compile(r"جوناگڑھی|junagarhi|junagadhi", re.I)),
+    ("عرفان القرآن", re.compile(r"عرفان\s*القرآن|طاہر\s*القادری|irfan[- ]?ul[- ]?quran", re.I)),
+    ("تفہیم القرآن", re.compile(r"تفہیم\s*القرآن|مودودی|maududi|tafheem", re.I)),
+    ("معارف القرآن", re.compile(r"معارف\s*القرآن|شفیع\s*عثمانی|maarif", re.I)),
+    ("آسان ترجمہ قرآن", re.compile(r"آسان\s*ترجمہ|تقی\s*عثمانی|aasan\s*tarjuma|taqi usmani", re.I)),
+    ("صلاح الدین یوسف", re.compile(r"صلاح\s*الدین\s*یوسف|salahuddin", re.I)),
+    ("ضیاء القرآن", re.compile(r"ضیاء\s*القرآن|کرم\s*شاہ|zia[- ]?ul[- ]?quran", re.I)),
+    ("احمد علی لاہوری", re.compile(r"احمد\s*علی\s*لاہوری|lahori", re.I)),
+]
+
+
+def _extract_quran_signature(text):
+    t = (text or "").translate(_URDU_DIGITS)
+    translator = ""
+    for label, pat in _QURAN_TRANSLATORS:
+        if pat.search(t):
+            translator = label
+            break
+    if re.search(r"پنج\s*سور|پنجسور|panj\s*sur|punj\s*sur", t, re.I):
+        kind = "پنج سورہ"
+    elif re.search(r"وظائف|وظیفہ|منزل|wazaif|wazifa|manzil", t, re.I):
+        kind = "وظائف و منزل"
+    elif re.search(r"قاعدہ|qaida|noorani", t, re.I):
+        kind = "قاعدہ"
+    elif re.search(r"پارہ\s*سیٹ|سپارہ\s*سیٹ|30\s*پارے|تیس\s*پارے|سہ\s*پارہ|پارہ\s*\d+\s*تا\s*\d+|para\s*set", t, re.I):
+        kind = "پاروں کا سیٹ"
+    elif re.search(r"پارہ|سپارہ|\bpara\b|\bparah\b|\bjuz\b", t, re.I):
+        kind = "پارہ"
+    elif re.search(r"سورۃ|سورہ|سورتیں|یٰس|یس\s*شریف|\bsurah\b|yaseen|yasin", t, re.I):
+        kind = "سورت / سورتیں"
+    elif re.search(r"حافظی|hafizi|hifz", t, re.I):
+        kind = "حافظی"
+    elif re.search(r"تجوید|tajweed|tajweedi", t, re.I):
+        kind = "تجویدی"
+    elif translator or re.search(r"مترجم|ترجمہ|translat|tarjum", t, re.I):
+        kind = "مترجم قرآن"
+    elif re.search(r"معر[یٰ]|بغیر\s*ترجمہ|without\s*trans", t, re.I):
+        kind = "معرّیٰ"
+    else:
+        kind = "مکمل قرآن"
+    m_line = re.search(r"(\d{1,2})\s*(?:لائن|سطری|line|lines)", t, re.I)
+    lines = f"{m_line.group(1)} لائن" if m_line else ""
+    return {"translator": translator, "kind": kind, "lines": lines}
+
+
+@frappe.whitelist(allow_guest=True)
+def cross_publisher_quran_matches(book_id):
+    """Find matching Quran editions across ALL publishers for the same translator / kind / lines."""
+    if not book_id or not frappe.db.exists("Book", book_id):
+        return {"signature": {}, "publishers": [], "matches": []}
+    book = frappe.db.get_value(
+        "Book", book_id,
+        ["name", "title", "title_en", "author", "publisher", "item_world", "description"],
+        as_dict=True,
+    )
+    if not book or book.item_world != "قرآن کریم":
+        return {"signature": {}, "publishers": [], "matches": []}
+
+    sig = _extract_quran_signature(" ".join([
+        book.name or "", book.title or "", book.title_en or "", book.author or "",
+    ]))
+
+    all_quran = frappe.db.sql("""
+        SELECT b.name, b.title, b.title_en, b.author, b.publisher, p.business_name AS publisher_name,
+               b.set_mrp, b.binding, b.size, b.dimensions, b.page_count, b.cover_image
+        FROM `tabBook` b
+        JOIN `tabBusinessProfile` p ON p.name = b.publisher
+        WHERE b.item_world = 'قرآن کریم' AND b.global_visibility = 1 AND b.name != %s
+    """, (book_id,), as_dict=True)
+
+    matches = []
+    pub_counts = {}
+    for row in all_quran:
+        rsig = _extract_quran_signature(" ".join([row.name or "", row.title or "", row.title_en or "", row.author or ""]))
+        if sig["translator"]:
+            if rsig["translator"] != sig["translator"]:
+                continue
+        else:
+            if rsig["kind"] != sig["kind"]:
+                continue
+            if sig["lines"] and rsig["lines"] and rsig["lines"] != sig["lines"]:
+                continue
+
+        pub_name = row.publisher_name or row.publisher
+        pub_counts[pub_name] = pub_counts.get(pub_name, 0) + 1
+        matches.append({
+            "book": row.name,
+            "title": row.title or row.name,
+            "publisher": row.publisher,
+            "publisher_name": pub_name,
+            "translator": rsig["translator"],
+            "kind": rsig["kind"],
+            "lines": rsig["lines"],
+            "price": row.set_mrp or None,
+            "binding": row.binding or "",
+            "size": row.dimensions or row.size or "",
+            "pages": row.page_count or None,
+        })
+
+    matches.sort(key=lambda m: (m["price"] is None, m["price"] or 0, m["publisher_name"]))
+    publishers = [{"name": k, "count": v} for k, v in sorted(pub_counts.items(), key=lambda kv: -kv[1])]
+    return {
+        "signature": sig,
+        "publishers": publishers,
+        "matches": matches[:80],
+        "total": len(matches),
+    }
+
+
+@frappe.whitelist(allow_guest=True)
+def get_sitemap_ids():
+    """Return compact [id, modified_iso] lists for dynamic XML sitemaps."""
+    books = frappe.db.sql(
+        "SELECT name, DATE_FORMAT(modified, '%%Y-%%m-%%d') AS mod_date FROM `tabBook` WHERE global_visibility = 1 ORDER BY modified DESC",
+        as_list=True,
+    )
+    authors = frappe.db.sql(
+        "SELECT name, DATE_FORMAT(modified, '%%Y-%%m-%%d') AS mod_date FROM `tabAuthor Profile` ORDER BY modified DESC",
+        as_list=True,
+    ) if frappe.db.table_exists("Author Profile") else []
+    return {"books": books, "authors": authors}
