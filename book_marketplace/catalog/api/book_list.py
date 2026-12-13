@@ -44,7 +44,7 @@ def book_list(profile_id, text="", availability="all", published="all", limit=50
         held[row.book] = held.get(row.book, 0) + float(row.quantity or 0)
 
     books = frappe.get_all("Book", filters={"name": ["in", list(names)]},
-                           fields=["name", "title", "title_en", "author", "publisher", "item_type", "isbn", "barcode",
+                           fields=["name", "title", "title_ur", "title_en", "author", "publisher", "item_type", "isbn", "barcode",
                                    "article_number", "language", "binding", "edition", "set_mrp"],
                            order_by="title asc", limit_page_length=0)
 
@@ -56,8 +56,12 @@ def book_list(profile_id, text="", availability="all", published="all", limit=50
     out = []
     for b in books:
         if t:
+            from book_marketplace.catalog.api.catalog import _bilingual_search_terms, _normalize_search_text
             codes = {(b.isbn or "").strip().lower(), (b.barcode or "").strip().lower(), (b.article_number or "").strip().lower()}
-            if t not in (b.title or "").lower() and t not in (b.author or "").lower() and t not in codes:
+            hay = " ".join([b.title or "", b.title_ur or "", b.title_en or "", b.author or ""]).lower()
+            hay_norm = _normalize_search_text(hay).lower()
+            terms, _ = _bilingual_search_terms(t)
+            if t not in codes and not any(term.lower() in hay or term.lower() in hay_norm for term in terms):
                 continue
         if item_type and (b.item_type or "Book") != item_type:
             continue

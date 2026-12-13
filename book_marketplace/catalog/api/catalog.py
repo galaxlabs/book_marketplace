@@ -1275,62 +1275,106 @@ def get_store_by_slug(slug):
 
 
 def _catalog_rows(store, items):
+    if not items:
+        return []
+    book_ids = list({it.book for it in items if it.book})
+    books_by_id = {}
+    if book_ids:
+        for b in frappe.get_all(
+            "Book",
+            filters={"name": ["in", book_ids]},
+            fields=[
+                "name", "title", "title_ur", "title_en", "subtitle", "author", "book_type", "set_mrp",
+                "language", "binding", "genre", "religious_segment", "introduction",
+                "page_count", "weight", "colours", "dimensions",
+                "publisher", "own_discount", "discount_percent", "is_discontinued", "owner_profile", "availability",
+            ],
+            limit_page_length=0,
+        ):
+            books_by_id[b.name] = b
+
+    avail_qty = {}
+    tracked_books = set()
+    cats_by_book = {}
+    variants_map = {}
+    pub_attr_vkeys = set()
+
+    if book_ids:
+        for r in frappe.db.sql(
+            "SELECT book, SUM(quantity) FROM `tabStockLedger` WHERE business_profile=%s AND state='Available' AND book IN %s GROUP BY book",
+            (store.business_profile, tuple(book_ids)),
+        ):
+            avail_qty[r[0]] = r[1] or 0
+        tracked_books = set(frappe.db.sql_list(
+            "SELECT DISTINCT book FROM `tabStockLedger` WHERE business_profile=%s AND book IN %s",
+            (store.business_profile, tuple(book_ids)),
+        ))
+        for r in frappe.db.sql(
+            "SELECT parent, category FROM `tabBookClassification` WHERE parenttype='Book' AND parent IN %s",
+            (tuple(book_ids),),
+        ):
+            cats_by_book.setdefault(r[0], []).append(r[1])
+
+    v_names = list({it.variant_name for it in items if it.get("variant_name")})
+    if book_ids and v_names:
+        for r in frappe.db.sql(
+            "SELECT parent, variant_name, variant_key, variant_name_urdu FROM `tabBookVariant` WHERE parent IN %s AND variant_name IN %s",
+            (tuple(book_ids), tuple(v_names)),
+            as_dict=True,
+        ):
+            variants_map[(r.parent, r.variant_name)] = r
+        vkeys = list({r.variant_key for r in variants_map.values() if r.variant_key})
+        if vkeys and store.get("business_name"):
+            for r in frappe.db.sql(
+                "SELECT parent, variant_key FROM `tabBook Variant Attribute` WHERE parent IN %s AND variant_key IN %s AND attribute='ناشر' AND attribute_value=%s",
+                (tuple(book_ids), tuple(vkeys), store.business_name),
+            ):
+                pub_attr_vkeys.add((r[0], r[1]))
+
+    pub_set = {b.publisher for b in books_by_id.values() if b.publisher and b.publisher != store.business_profile}
+    pub_prices = {}
+    if pub_set and book_ids:
+        for r in frappe.db.sql(
+            "SELECT book, business_profile, selling_price FROM `tabBusiness Catalog Item` "
+            "WHERE book IN %(books)s AND business_profile IN %(profiles)s",
+            {"books": tuple(book_ids), "profiles": tuple(pub_set)},
+            as_dict=True,
+        ):
+            pub_prices.setdefault((r.business_profile, r.book), r.selling_price)
+
     catalog, cache = [], {}
     for item in items:
-        book = frappe.db.get_value(
-            "Book", item.book,
-            [
-                "title", "subtitle", "author", "book_type", "set_mrp", "language",
-                "binding", "genre", "religious_segment", "introduction",
-                "page_count", "weight", "colours", "dimensions",
-                "publisher", "own_discount", "discount_percent", "is_discontinued",
-            ],
-            as_dict=True,
-        )
-        stock = frappe.db.get_value(
-            "StockLedger",
-            {"book": item.book, "business_profile": store.business_profile, "state": "Available"},
-            "sum(quantity)",
-        )
-        # A publisher's own book with no stock record has no quantity to show (stock is None),
-        # and the store treats it as available. Once any record exists, its quantity decides, 0 included.
+        book = books_by_id.get(item.book)
+        stock = avail_qty.get(item.book)
         is_own = bool(book) and book.publisher == store.business_profile
         own_variant = False
+        v_row = variants_map.get((item.book, item.get("variant_name"))) if item.get("variant_name") else None
         if not is_own and book and item.get("variant_name"):
-            # this publisher's own edition (its variant) of a shared item, e.g. its Quran: those copies are its own books
-            vkey = frappe.db.get_value("BookVariant", {"variant_name": item.variant_name, "parent": item.book}, "variant_key")
-            own_variant = bool(vkey) and bool(frappe.db.exists("Book Variant Attribute", {
-                "parent": item.book, "variant_key": vkey, "attribute": "ناشر", "attribute_value": store.business_name}))
+            vkey = v_row.variant_key if v_row else None
+            own_variant = bool(vkey) and (item.book, vkey) in pub_attr_vkeys
             is_own = own_variant
         if not is_own and book and not book.publisher and store.profile_type == "Publisher":
-            # a book with no publisher recorded, listed by a publisher from its own catalogue: it is that publisher's book
             own_variant = is_own = True
         tracked = True
         if is_own:
-            tracked = bool(frappe.db.exists(
-                "StockLedger", {"book": item.book, "business_profile": store.business_profile}
-            ))
+            tracked = item.book in tracked_books
         stock = None if not tracked else (stock or 0)
-        # A shop shows its own copies. The publisher's status is only the publisher's own stock.
-        pub_avail = frappe.db.get_value("Book", item.book, "availability") or "Available"
-        # Price: a shop shows its own general price and its own discount;
-        # a publisher's own book shows the book's MRP and the publisher's discount.
+        pub_avail = (book.availability if book else None) or "Available"
         if is_own:
-            # an own edition of a shared item uses this publisher's own discount, not the item's publisher's
             disc_of = frappe._dict(publisher=store.business_profile) if own_variant else book
             pv = price_view(item.selling_price or book.set_mrp, item.discount_percent or publisher_discount(book=disc_of, _cache=cache))
         else:
             general = shop_general_price(store.business_profile, book.publisher if book else None,
-                                         book.set_mrp if book else None, item.selling_price, item.book)
+                                         book.set_mrp if book else None, item.selling_price, item.book, _prices=pub_prices)
             pv = price_view(general, item.discount_percent)
-        # an offer on one edition (variant) shows that edition's own title, e.g. a publisher's Quran with its lines and code
-        # an edition name repeats across books (e.g. «عام، <publisher>»), so the book is part of the lookup
-        variant_title = frappe.db.get_value("BookVariant", {"variant_name": item.variant_name, "parent": item.book}, "variant_name_urdu")             if item.get("variant_name") else None
+        variant_title = v_row.variant_name_urdu if v_row else None
         catalog.append({
             "advertised": bool(item.get("is_advertised")),
             "item_name": item.name,
             "book_id": item.book,
             "title": variant_title or (book.title if book else ""),
+            "title_ur": (book.title_ur or "") if book else "",
+            "title_en": (book.title_en or "") if book else "",
             "item_title": book.title if book else "",
             "variant_name": item.get("variant_name") or "",
             "variant_title": variant_title or "",
@@ -1355,10 +1399,9 @@ def _catalog_rows(store, items):
             "religious_segment": book.religious_segment if book else "",
             "introduction": book.introduction if book else "",
             "stock": stock,
-            "categories": frappe.get_all("BookClassification", filters={"parent": item.book, "parenttype": "Book"}, pluck="category") if book else [],
+            "categories": cats_by_book.get(item.book, []) if book else [],
         })
     return catalog
-
 
 def _store_items(profile_name, profile_type):
     """Active catalog rows for a store. A publisher's own visible books are added too,
@@ -1545,8 +1588,62 @@ def get_filters():
 
 # ─── Public offers: one book, many sellers ────────────────
 
+_SEARCH_HARAKAT = re.compile(r"[\u064b-\u065f\u0670\u0640]")
+_QURAN_QUERY_TERMS = (
+    "القرآن الکریم", "القران الکریم", "القراں الکریم", "القرآن", "القران", "القراں",
+    "قرآن کریم", "قران کریم", "قرآن مجید", "قران مجید", "قرآن پاک", "قران پاک",
+    "قرآن", "قران", "قراں", "مصحف",
+    "al-quran al-kareem", "al quran al kareem", "al-quran", "al quran",
+    "holy quran", "quran", "quraan", "qur'an", "mushaf",
+)
+_QURAN_BILINGUAL_SEEDS = ["قرآن", "قران", "القرآن", "مصحف", "quran", "quraan", "mushaf"]
+_BILINGUAL_SYNONYM_GROUPS = (
+    ({"سپارہ", "سپارے", "پارہ", "پارے", "separah", "separa", "para", "paras"}, ["سپارہ", "پارہ", "separah", "para"]),
+    ({"پنج سورہ", "پنج سورۃ", "panj surah", "punj surah"}, ["پنج سورہ", "panj surah", "punj surah"]),
+    ({"سورہ یسین", "سورہ یٰسین", "یسین", "یٰسین", "surah yaseen", "yaseen", "yasin"}, ["یسین", "یٰسین", "yaseen", "yasin"]),
+    ({"نورانی قاعدہ", "noorani qaida", "noorani qaidah"}, ["نورانی قاعدہ", "noorani qaid"]),
+)
+
+
+def _normalize_search_text(text):
+    t = _SEARCH_HARAKAT.sub("", (text or "").strip())
+    for a, b in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ٱ", "ا"), ("ة", "ہ"), ("ۃ", "ہ"), ("ۂ", "ہ"), ("ي", "ی"), ("ى", "ی"), ("ك", "ک")):
+        t = t.replace(a, b)
+    t = re.sub(r"قراں", "قران", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _bilingual_search_terms(text):
+    raw = " ".join((text or "").split())
+    norm = _normalize_search_text(raw)
+    low = norm.lower()
+    terms = []
+    for cand in (raw, norm):
+        if cand and cand not in terms:
+            terms.append(cand)
+    is_quran_query = any(q == low or (len(low) >= 4 and q in low) or (len(q) >= 4 and low in q and ("قر" in low or "qur" in low or "mushaf" in low or "مصحف" in low)) for q in _QURAN_QUERY_TERMS)
+    if is_quran_query:
+        for t in _QURAN_BILINGUAL_SEEDS:
+            if t not in terms:
+                terms.append(t)
+    for triggers, group_terms in _BILINGUAL_SYNONYM_GROUPS:
+        if any(tr in low or low == tr for tr in triggers):
+            for t in group_terms:
+                if t not in terms:
+                    terms.append(t)
+    return terms, is_quran_query
+
+
 def _offer_text_filter(text):
-    return {"title": ["like", f"%{text}%"], "author": ["like", f"%{text}%"]}
+    terms, is_quran_query = _bilingual_search_terms(text)
+    clauses = []
+    for t in terms:
+        like_v = f"%{t}%"
+        for field in ("title", "title_ur", "title_en", "author", "author_en"):
+            clauses.append(["Book", field, "like", like_v])
+    if is_quran_query and frappe.db.has_column("Book", "item_world"):
+        clauses.append(["Book", "item_world", "=", "قرآن کریم"])
+    return clauses
 
 
 @frappe.whitelist(allow_guest=True)
@@ -1700,7 +1797,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
         "Book",
         filters=book_filters,
         or_filters=or_filters,
-        fields=["name", "title", "subtitle", "author", "book_type", "language",
+        fields=["name", "title", "title_ur", "title_en", "subtitle", "author", "author_en", "book_type", "language",
                 "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
                 "own_discount", "discount_percent", "is_discontinued", "sharh_of"],
         order_by="modified desc",
@@ -1724,7 +1821,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
                 more_filters["name"] = ["in", list(allowed)]
                 books = list(books) + frappe.get_all(
                     "Book", filters=more_filters,
-                    fields=["name", "title", "subtitle", "author", "book_type", "language",
+                    fields=["name", "title", "title_ur", "title_en", "subtitle", "author", "author_en", "book_type", "language",
                             "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
                             "own_discount", "discount_percent", "is_discontinued", "sharh_of"],
                     limit_page_length=0)
@@ -1735,7 +1832,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
         if missing_texts:
             books = list(books) + frappe.get_all(
                 "Book", filters={"name": ["in", missing_texts], "global_visibility": 1},
-                fields=["name", "title", "subtitle", "author", "book_type", "language",
+                fields=["name", "title", "title_ur", "title_en", "subtitle", "author", "author_en", "book_type", "language",
                         "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
                         "own_discount", "discount_percent", "is_discontinued", "sharh_of"])
         # commentaries of the books found join the results; the store shows them under their text
@@ -1752,7 +1849,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
         books = list(books) + frappe.get_all(
             "Book",
             filters={"sharh_of": ["in", have], "name": ["not in", list(have) + list(skip)], "global_visibility": 1},
-            fields=["name", "title", "subtitle", "author", "book_type", "language",
+            fields=["name", "title", "title_ur", "title_en", "subtitle", "author", "author_en", "book_type", "language",
                     "set_mrp", "cover_image", "primary_category", "genre", "religious_segment", "publisher", "page_count", "publication_year", "edition",
                     "own_discount", "discount_percent", "is_discontinued", "sharh_of"],
             limit_page_length=500,
@@ -1850,8 +1947,13 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
                            "min_price": None, "unlisted": True})
             continue
         sellers.sort(key=lambda s: (not s["in_city"], s["selling_price"] is None, s["selling_price"] or 0))
-        # each publisher's own article (with its own article number) is a record of its own
-        for s in [s for s in sellers if s.get("article_code")]:
+        # each publisher's own article (on a shared BookVariant, unattributed book, or sold by the publisher itself)
+        own_articles = [
+            s for s in sellers
+            if s.get("article_code") and (s.get("variant_name") or not book.publisher or s["business_profile"] == book.publisher)
+        ]
+        own_ids = {id(s) for s in own_articles}
+        for s in own_articles:
             result.append({**book,
                 "title": f"{book.title}: {s['variant_name']}" if s.get("variant_name") else book.title,
                 "publisher": s["business_profile"],
@@ -1859,7 +1961,7 @@ def _offers_full(text=None, subject=None, book_type=None, language=None, city=No
                 "in_city_count": 1 if s["in_city"] else 0,
                 "min_price": s["selling_price"], "article_code": s["article_code"],
                 "variant_name": s.get("variant_name") or ""})
-        sellers = [s for s in sellers if not s.get("article_code")]
+        sellers = [s for s in sellers if id(s) not in own_ids]
         if not sellers:
             continue
         prices = [s["selling_price"] for s in sellers if s["selling_price"] is not None]
