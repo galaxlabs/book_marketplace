@@ -289,3 +289,6 @@ has_permission = {
 
 # per-device sign-in checks (idle 30 days, logged-out devices)
 auth_hooks = ["book_marketplace.auth.api.device_session.check"]
+
+# Non-staff users who open /app go to the panel or the store
+website_path_resolver = ["book_marketplace.auth.desk_guard.resolve"]
