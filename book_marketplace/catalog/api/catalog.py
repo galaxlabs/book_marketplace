@@ -486,7 +486,8 @@ def get_stock_summary(book_id, volumes=None):
         filters={"book": book_id, "state": "Available", "quantity": [">", 0]},
         fields=["business_profile", "branch_location", "quantity", "volume"],
     )
-    total_available = sum(s.quantity for s in available)
+    from book_marketplace.stock_management.stock_privacy import is_hidden
+    total_available = sum(s.quantity for s in available if not is_hidden(s.business_profile))
     return {"total_available": total_available, "seller_count": len(available)}
 
 
@@ -1363,6 +1364,9 @@ def _catalog_rows(store, items):
         if is_own:
             tracked = item.book in tracked_books
         stock = None if not tracked else (stock or 0)
+        if stock is not None:
+            from book_marketplace.stock_management.stock_privacy import public_qty
+            stock = public_qty(store.business_profile, stock)
         pub_avail = (book.availability if book else None) or "Available"
         if is_own:
             disc_of = frappe._dict(publisher=store.business_profile) if own_variant else book
@@ -1548,14 +1552,14 @@ def search_stores(text=None, city=None, profile_type=None, limit=1000, offset=0)
     out = []
     needle = (text or "").strip().lower()
     for s in stores:
-        profile = frappe.db.get_value("BusinessProfile", s.business_profile, ["business_name", "profile_type"], as_dict=True)
+        profile = frappe.db.get_value("BusinessProfile", s.business_profile, ["business_name", "profile_type", "website"], as_dict=True)
         s.business_name = profile.business_name if profile else ""
         s.profile_type = profile.profile_type if profile else ""
         s.store_url = f"/store/{s.slug}"
         s.province_name = frappe.db.get_value("Pakistan Location", s.province, "location_name") if s.province else ""
         if profile_type and s.profile_type != profile_type:
             continue
-        if needle and needle not in (s.store_name or "").lower() and needle not in (s.business_name or "").lower():
+        if needle and needle not in (s.store_name or "").lower() and needle not in (s.business_name or "").lower() and needle not in (s.slug or "").lower() and needle not in ((profile.website if profile else "") or "").lower():
             continue
         # Card details: the shop's logo, its book count and contact details (same count as the shop page).
         s.logo = frappe.db.get_value("BusinessProfile", s.business_profile, "logo") or ""

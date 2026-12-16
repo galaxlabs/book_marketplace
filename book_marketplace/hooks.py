@@ -271,7 +271,11 @@ scheduler_events = {
         "book_marketplace.catalog.api.data_source.run_due_sources",
     ],
     "cron": {
-        "*/10 * * * *": ["book_marketplace.trading.api.customer_order.expire_overdue"],
+        "*/10 * * * *": [
+            "book_marketplace.trading.api.customer_order.expire_overdue",
+            "book_marketplace.catalog.sync_scheduler.run_scheduled_sync",
+            "book_marketplace.catalog.catalog_auditor.run_catalog_audit",
+        ],
     },
 }
 

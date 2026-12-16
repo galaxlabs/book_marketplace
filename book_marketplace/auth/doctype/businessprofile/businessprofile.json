@@ -58,6 +58,7 @@
   "shop_section",
   "item_types",
   "closed_note",
+  "hide_stock_qty",
   "shop_col",
   "weekly_hours",
   "holidays",
@@ -371,6 +372,13 @@
    "label": "Closed notice (optional)"
   },
   {
+   "default": "0",
+   "description": "On: buyers see «دستیاب» (in stock) instead of the number of copies. The server still counts every copy.",
+   "fieldname": "hide_stock_qty",
+   "fieldtype": "Check",
+   "label": "Hide stock quantity / اسٹاک کی تعداد چھپائیں"
+  },
+  {
    "fieldname": "shop_col",
    "fieldtype": "Column Break"
   },
@@ -429,7 +437,7 @@
    "link_fieldname": "seller_profile"
   }
  ],
- "modified": "2026-12-08 18:51:07.397045",
+ "modified": "2026-12-16 20:40:54.132319",
  "modified_by": "Administrator",
  "module": "Auth",
  "name": "BusinessProfile",

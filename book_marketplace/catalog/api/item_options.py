@@ -74,4 +74,10 @@ def take_shop_stock(profile_id, book, qty, ref_type=None, ref_name=None):
 @frappe.whitelist(allow_guest=True)
 def item_options(book):
     """The options of an item with their price and stock, for the order form and the website."""
-    return {"book": book, "owner": owner_of(book), "options": options_of(book)}
+    from book_marketplace.stock_management.stock_privacy import is_hidden
+    owner = owner_of(book)
+    options = options_of(book)
+    if is_hidden(owner):
+        # the owner hides its numbers: only in stock (1) or out of stock (0)
+        options = [{**o, "stock": 1 if o["stock"] > 0 else 0, "stock_hidden": True} for o in options]
+    return {"book": book, "owner": owner, "options": options}

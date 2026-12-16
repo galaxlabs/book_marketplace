@@ -3,6 +3,7 @@
 - item_types: the kinds of goods it sells (Book, Stationery, Perfume & Attar ...). Empty means books only.
 - weekly_hours: each day open or closed, with from / to times. A day not listed is open all day.
 - holidays: dates the shop is closed (Eid ...), or open with its own hours when "open anyway" is ticked.
+- hide_stock_qty: buyers see «دستیاب» instead of the number of copies (the server still counts).
 - shop_status: open or closed now, in the owner's time zone, with a notice for buyers and the next opening.
 """
 import json
@@ -51,6 +52,7 @@ def get_shop_settings(profile_id):
         "item_types_set": bool((doc.get("item_types") or "").strip()),
         "all_types": _types(),
         "closed_note": doc.get("closed_note") or "",
+        "hide_stock_qty": int(doc.get("hide_stock_qty") or 0),
         "weekly_hours": [{"day": d, "is_open": int(hours[d].is_open) if d in hours else 1,
                           "open_from": _t(hours[d].open_from) if d in hours else "",
                           "open_to": _t(hours[d].open_to) if d in hours else ""} for d in DAYS],
@@ -175,3 +177,15 @@ def shop_status(profile_id):
         msg += " " + doc.closed_note.strip()
     return {"open": bool(open_now), "today_open": bool(is_open), "from": a, "to": b, "note": note,
             "message": msg, "next_open": nxt, "time_zone": zone, "now": hhmm}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_hide_stock(profile_id, hide_stock_qty):
+    """On: buyers see «دستیاب» instead of the number of copies; the server still counts every copy."""
+    from book_marketplace.auth.api.auth import _assert_profile_access
+    from book_marketplace.stock_management.stock_privacy import clear_cache
+    _assert_profile_access(profile_id, "settings.manage")
+    value = 1 if str(hide_stock_qty).lower() in ("1", "true", "yes", "on") else 0
+    frappe.db.set_value("BusinessProfile", profile_id, "hide_stock_qty", value)
+    clear_cache()
+    return {"hide_stock_qty": value}

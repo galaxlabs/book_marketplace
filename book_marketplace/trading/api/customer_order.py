@@ -184,13 +184,16 @@ def checkout_for(buyer, client_id, items, choices=None, payment_mode="online", d
                     o["unit_price"] = price_view(flt(opt.price), flt(pct))["net_price"] or flt(opt.price)
         ok = [o for o in offers if o["have"] >= qty]
         if not ok:
+            from book_marketplace.stock_management.stock_privacy import public_qty
+            shown = [public_qty(o["seller"], o["have"]) for o in offers]
             problems.append({"book": book, "reason": "not_enough_stock",
-                             "available": max([o["have"] for o in offers] or [0])})
+                             # a shop that hides its number is not counted here
+                             "available": max([q for q in shown if q is not None] or [0])})
             continue
         if len(ok) > 1 and not choices.get(book):
             return {"ok": False, "needs_choice": True, "book": book,
                     "choices": [{"seller": o["seller"], "business_name": o["business_name"],
-                                 "unit_price": o["unit_price"], "have": o["have"]} for o in ok]}
+                                 "unit_price": o["unit_price"], "have": _shown_have(o)} for o in ok]}
         pick = ok[0] if len(ok) == 1 else next((o for o in ok if o["seller"] == choices.get(book)), None)
         if not pick:
             problems.append({"book": book, "reason": "choice_not_available"})
@@ -230,15 +233,23 @@ def checkout_for(buyer, client_id, items, choices=None, payment_mode="online", d
 
 
 @frappe.whitelist(allow_guest=True)
+def _shown_have(o):
+    """The copies a buyer may see: None when the shop hides its stock number."""
+    from book_marketplace.stock_management.stock_privacy import public_qty
+    return public_qty(o["seller"], o["have"])
+
+
 def book_offers(book):
     """The shops that have this book in stock, each with its own price (lowest first). The book page shows
-    these prices; checkout uses the same rule, so what the page shows is what the cart charges."""
+    these prices; checkout uses the same rule, so what the page shows is what the cart charges.
+    A shop that hides its stock number shows have = None (in stock) to others."""
+    from book_marketplace.stock_management.stock_privacy import public_qty
     if not book or not frappe.db.exists("Book", book):
         return []
     rows = [o for o in _offers(book) if o["have"] > 0]
     rows.sort(key=lambda o: (flt(o["unit_price"]), o["business_name"] or ""))
     return [{"seller": o["seller"], "business_name": o["business_name"], "unit_price": flt(o["unit_price"]),
-             "have": int(o["have"])} for o in rows]
+             "have": public_qty(o["seller"], int(o["have"]))} for o in rows]
 
 
 @frappe.whitelist()
