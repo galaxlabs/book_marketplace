@@ -159,6 +159,44 @@ def _setup_new_account(user_name, full_name, email, auto_business=True):
                     "is_read": 0, "created_on": now_datetime()}).insert(ignore_permissions=True)
 
 
+GMAIL_DOMAINS = ("gmail.com", "googlemail.com")
+
+
+def _gmail_inbox(email):
+    """The real Gmail inbox of an address (dots and +tags removed), or None for other providers."""
+    local, _, domain = (email or "").strip().lower().partition("@")
+    if domain not in GMAIL_DOMAINS:
+        return None
+    return local.split("+", 1)[0].replace(".", "") + "@gmail.com"
+
+
+def _signup_guard(email):
+    """Refuses the bot patterns seen on live and limits signups per address."""
+    fail = _("Signup failed. Please try again later.")
+    local = (email or "").split("@", 1)[0]
+    inbox = _gmail_inbox(email)
+    if inbox:
+        if local.count(".") >= 4:
+            frappe.throw(fail)
+        existing = frappe.db.sql(
+            """select name from `tabUser` where lower(email) like %s or lower(email) like %s""",
+            ("%@gmail.com", "%@googlemail.com"), pluck=True)
+        if any(_gmail_inbox(e) == inbox for e in existing):
+            frappe.throw(_("User already exists."))
+    request_ip = getattr(frappe.local, "request_ip", None) or ""
+    client_ip = (frappe.get_request_header("X-Signup-Client-IP") or "").strip()[:64] if getattr(frappe.local, "request", None) else ""
+    cache = frappe.cache()
+    for key, limit in ((f"signup_ip:{request_ip}", 30), (f"signup_client:{request_ip}:{client_ip}", 5)):
+        if not request_ip:
+            break
+        key = cache.make_key(key)  # per site: test and live share one cache server
+        count = cache.incr(key)
+        if count == 1:
+            cache.expire(key, 3600)
+        if count > limit:
+            frappe.throw(_("Too many signups from this connection. Try again in an hour."))
+
+
 @frappe.whitelist(allow_guest=True)
 def signup(email, password, full_name, business_name=None, profile_type=None, terms_accepted=0, purpose="sale"):
     if not terms_accepted:
@@ -168,6 +206,7 @@ def signup(email, password, full_name, business_name=None, profile_type=None, te
         frappe.throw(_("Invalid signup purpose."))
     if frappe.db.exists("User", email):
         frappe.throw(_("User already exists."))
+    _signup_guard(email)
     if purpose == "sale" and business_name and profile_type not in PROFILE_TYPES:
         frappe.throw(_("Invalid seller type."))
     if purpose == "sale" and business_name and not profile_type:
