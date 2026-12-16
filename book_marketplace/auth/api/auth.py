@@ -55,6 +55,10 @@ def get_me():
     elif rejected:
         account_type = "seller_rejected"
         home = "/dashboard"
+    elif "Seller Applicant" in frappe.get_roles(user):
+        # signed up to sell, shop not made yet: it is made on first entry to the business panel
+        account_type = "seller_setup"
+        home = "/dashboard"
     elif buyer_profile:
         account_type = "buyer"
         home = "/account/profile"
@@ -407,3 +411,92 @@ def get_pending_profiles():
         filters={"status": "Pending"},
         fields=["name", "business_name", "profile_type", "user", "creation"],
     )
+
+
+# ---------- Google sign-in for the front end (store and business panel) ----------
+# The button sends Google's ID token; only the public client ID is needed to check it.
+GOOGLE_CLIENT_ID = "623684162545-jlvms9dc10h46j9988d33povs9jglbmg.apps.googleusercontent.com"
+
+
+def _google_client_id():
+    return frappe.conf.get("google_client_id") or GOOGLE_CLIENT_ID
+
+
+def _verify_google_credential(credential):
+    """Google checks the ID token. Returns (email, full_name). It must be for our client, from Google, with a verified email."""
+    import requests
+
+    fail = _("Google sign-in failed. Try again.")
+    if not credential or len(str(credential)) > 4096:
+        frappe.throw(fail)
+    try:
+        res = requests.get("https://oauth2.googleapis.com/tokeninfo", params={"id_token": credential}, timeout=10)
+    except requests.RequestException:
+        frappe.throw(fail)
+    if res.status_code != 200:
+        frappe.throw(fail)
+    info = res.json()
+    if info.get("aud") != _google_client_id():
+        frappe.throw(fail)
+    if info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        frappe.throw(fail)
+    if str(info.get("email_verified")).lower() != "true":
+        frappe.throw(_("Your Google email is not verified."))
+    email = (info.get("email") or "").strip().lower()
+    if not email:
+        frappe.throw(fail)
+    return email, (info.get("name") or email.split("@")[0])
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def google_login(credential, purpose="sale", business_name=None, profile_type=None, terms_accepted=0, device_name=None):
+    """Sign in, or create an account, with a Google ID token. An existing account just signs in.
+    A new account follows the email signup rules: purchase -> buyer; sale -> seller applicant, with a
+    pending business profile when a business name and type are given (the default shop is made on first
+    entry to the business panel). Returns the same per-device key as login_with_token."""
+    email, full_name = _verify_google_credential(credential)
+    user = frappe.db.get_value("User", {"email": email}, "name")
+    if user:
+        if not frappe.db.get_value("User", user, "enabled"):
+            frappe.throw(_("This account is disabled. Contact the administrator."))
+        _ensure_buyer(user, frappe.db.get_value("User", user, "full_name") or full_name, email)
+        if purpose == "sale":
+            # same as login_with_token from the business panel: a seller without a shop gets its default one
+            _ensure_default_bookseller(user)
+        return new_device_session(user, device_name)
+
+    if not frappe.utils.cint(terms_accepted):
+        frappe.throw(_("You must accept the terms and conditions to sign up."))
+    purpose = purpose or "sale"
+    if purpose not in ["sale", "purchase"]:
+        frappe.throw(_("Invalid signup purpose."))
+    if purpose == "sale" and business_name and profile_type not in PROFILE_TYPES:
+        frappe.throw(_("Invalid seller type."))
+    if purpose == "sale" and business_name and not is_profile_type_enabled(profile_type):
+        frappe.throw(_("This business type is not enabled in Marketplace Settings."))
+
+    # validate first, then create: a failed sign-up never leaves an orphan User
+    role = "Customer" if purpose == "purchase" else "Seller Applicant"
+    ensure_role(role)
+    user_doc = frappe.get_doc({
+        "doctype": "User",
+        "email": email,
+        "first_name": full_name,
+        # random password: the account is used through Google; "forgot password" can set one later
+        "new_password": frappe.generate_hash(length=32),
+        "send_welcome_email": 0,
+        "roles": [{"role": "Website User"}, {"role": role}],
+    })
+    user_doc.flags.no_welcome_mail = True
+    user_doc.insert(ignore_permissions=True)
+    user = user_doc.name
+
+    if purpose == "sale" and business_name:
+        profile = frappe.get_doc({"doctype": "BusinessProfile", "user": user, "profile_type": profile_type,
+                                  "business_name": business_name, "status": "Pending"})
+        profile.insert(ignore_permissions=True)
+        active_terms = frappe.get_all("SignupTerms", filters={"is_active": 1}, fields=["name"], limit=1)
+        if active_terms:
+            frappe.db.set_value("BusinessProfile", profile.name, "accepted_terms", active_terms[0].name)
+    _setup_new_account(user, full_name, email, auto_business=False)
+    return new_device_session(user, device_name)

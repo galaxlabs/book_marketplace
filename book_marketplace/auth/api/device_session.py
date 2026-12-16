@@ -89,4 +89,8 @@ def use_handoff_code(code, device_name=None):
     frappe.cache().delete_value(key)  # works once, used or not
     if not user or not frappe.db.get_value("User", user, "enabled"):
         frappe.throw(_("This sign-in link has expired. Sign in again."), frappe.AuthenticationError)
+    if "Seller Applicant" in frappe.get_roles(user):
+        # entering the panel from the store: same as a panel sign-in, the seller gets its default shop
+        from book_marketplace.auth.api.auth import _ensure_default_bookseller
+        _ensure_default_bookseller(user)
     return new_device_session(user, device_name or "Business panel")
