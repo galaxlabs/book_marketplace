@@ -44,7 +44,7 @@ BILL = {
     "show_serial": True, "show_counts": True, "col_order": COL_ORDER,
     "terms": "", "show_bank": False, "bank_text": "", "bank_ids": "",
     "signature_label": "دستخط / Signature", "show_stamp_box": True, "footer_text": "",
-    "paper": "A4",
+    "paper": "A4", "show_stamp_image": True, "show_signature_image": True,
 }
 # quotation and proforma invoice: columns serial no., description, quantity, list price, amount;
 # a line with how many kinds of items and how many items in all; their own paper size
@@ -55,6 +55,7 @@ QUOTE = {
     "show_counts": True, "show_validity": True,
     "terms": "", "show_bank": False, "bank_text": "", "bank_ids": "",
     "signature_label": "دستخط / Signature", "show_stamp_box": True, "footer_text": "", "paper": "A4",
+    "show_stamp_image": True, "show_signature_image": True,
 }
 DEFAULT = {"letterhead": LETTERHEAD, "bill": BILL, "quotation": QUOTE, "proforma": QUOTE}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -136,8 +137,12 @@ def design_of(profile_id):
     except ValueError:
         saved = None
     out = clean(saved)
+    imgs = frappe.db.get_value("BusinessProfile", profile_id, ["stamp_image", "signature_image"], as_dict=True) if profile_id else None
     for key in ("bill", "quotation", "proforma"):
         out[key]["banks"] = _banks(profile_id, out[key].get("bank_ids")) if profile_id else []
+        # the saved stamp and signature pictures (shown when switched on)
+        out[key]["stamp_url"] = (imgs or {}).get("stamp_image") or ""
+        out[key]["signature_url"] = (imgs or {}).get("signature_image") or ""
     return out
 
 

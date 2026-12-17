@@ -24,7 +24,16 @@
   "verified_by",
   "verified_on",
   "norm_key",
-  "aliases"
+  "aliases",
+  "standard_section",
+  "honorific_title",
+  "audit_status",
+  "audit_checked_on",
+  "audit_note",
+  "standard_col",
+  "proposed_name",
+  "proposed_info",
+  "audit_sources"
  ],
  "fields": [
   {
@@ -133,6 +142,55 @@
    "fieldtype": "Table",
    "label": "دیگر نام (Aliases)",
    "options": "Author Alias"
+  },
+  {
+   "fieldname": "standard_section",
+   "fieldtype": "Section Break",
+   "label": "معیار اور جانچ / Name standard and audit",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "honorific_title",
+   "fieldtype": "Data",
+   "label": "بڑا لقب / Big title",
+   "description": "حکیم الامت، شیخ الحدیث وغیرہ: نام سے الگ"
+  },
+  {
+   "fieldname": "audit_status",
+   "fieldtype": "Select",
+   "label": "جانچ / Audit status",
+   "options": "\nChecked\nAuto-fixed\nNeeds approval\nApproved\nRejected",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "audit_checked_on",
+   "fieldtype": "Datetime",
+   "label": "کب جانچا / Checked on",
+   "read_only": 1
+  },
+  {
+   "fieldname": "audit_note",
+   "fieldtype": "Small Text",
+   "label": "جانچ کا نوٹ / Audit note"
+  },
+  {
+   "fieldname": "standard_col",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "proposed_name",
+   "fieldtype": "Data",
+   "label": "تجویز کردہ نام / Proposed name"
+  },
+  {
+   "fieldname": "proposed_info",
+   "fieldtype": "Small Text",
+   "label": "انٹرنیٹ کی معلومات / Proposed details (JSON)"
+  },
+  {
+   "fieldname": "audit_sources",
+   "fieldtype": "Small Text",
+   "label": "ذرائع / Sources"
   }
  ],
  "index_web_pages_for_search": 1,
@@ -142,7 +200,7 @@
    "link_fieldname": "author_profile"
   }
  ],
- "modified": "2026-07-15 00:00:00",
+ "modified": "2026-12-17 16:00:00",
  "modified_by": "Administrator",
  "module": "Catalog",
  "name": "AuthorProfile",

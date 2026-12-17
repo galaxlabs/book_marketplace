@@ -83,7 +83,8 @@ def _social_value(field, value):
 
 @frappe.whitelist()
 def update_business_profile(profile_id, business_name=None, business_name_local=None, business_name_spelling=None, logo=None, banner_image=None, business_description=None, public_message=None, phone=None, email=None, address=None, city=None, country=None, fbr_ntn=None,
-                            whatsapp=None, website=None, facebook=None, instagram=None, youtube=None, tiktok=None):
+                            whatsapp=None, website=None, facebook=None, instagram=None, youtube=None, tiktok=None,
+                            stamp_image=None, signature_image=None):
     doc = _get_owned_business_profile(profile_id)
     for field, value in {"whatsapp": whatsapp, "website": website, "facebook": facebook,
                          "instagram": instagram, "youtube": youtube, "tiktok": tiktok}.items():
@@ -102,6 +103,9 @@ def update_business_profile(profile_id, business_name=None, business_name_local=
         "business_name_spelling": business_name_spelling,
         "logo": logo,
         "banner_image": banner_image,
+        # stamp and signature pictures for prints (uploaded in the Design Studio)
+        "stamp_image": stamp_image,
+        "signature_image": signature_image,
         "business_description": business_description,
         "public_message": public_message,
         "phone": phone,

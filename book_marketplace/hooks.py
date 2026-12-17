@@ -269,6 +269,8 @@ scheduler_events = {
     ],
     "hourly": [
         "book_marketplace.catalog.api.data_source.run_due_sources",
+        # name standard: N authors + N other contributors per run (site_config author_audit_per_run, default 15)
+        "book_marketplace.catalog.name_standard.run_author_audit",
     ],
     "cron": {
         "*/10 * * * *": [

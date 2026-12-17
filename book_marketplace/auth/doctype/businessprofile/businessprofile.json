@@ -12,10 +12,11 @@
   "business_name",
   "business_name_local",
   "business_name_spelling",
-  "default_discount_percent",
   "branding_section",
   "logo",
   "banner_image",
+  "stamp_image",
+  "signature_image",
   "business_description",
   "public_message",
   "status",
@@ -37,6 +38,7 @@
   "email",
   "address",
   "city",
+  "invoice_prefix",
   "country",
   "social_section",
   "whatsapp",
@@ -55,6 +57,7 @@
   "claim_col",
   "claimed_on",
   "claimed_by",
+  "default_discount_percent",
   "shop_section",
   "item_types",
   "closed_note",
@@ -120,6 +123,18 @@
    "fieldname": "banner_image",
    "fieldtype": "Attach Image",
    "label": "Banner Image"
+  },
+  {
+   "fieldname": "stamp_image",
+   "fieldtype": "Attach Image",
+   "label": "مہر کی تصویر / Stamp image",
+   "description": "پرنٹ پر مہر کے خانے میں (اسٹوڈیو سے)"
+  },
+  {
+   "fieldname": "signature_image",
+   "fieldtype": "Attach Image",
+   "label": "دستخط کی تصویر / Signature image",
+   "description": "پرنٹ پر دستخط کی لکیر کے اوپر (اسٹوڈیو سے)"
   },
   {
    "fieldname": "business_description",
@@ -437,7 +452,7 @@
    "link_fieldname": "seller_profile"
   }
  ],
- "modified": "2026-12-16 20:40:54.132319",
+ "modified": "2026-12-17 16:30:00",
  "modified_by": "Administrator",
  "module": "Auth",
  "name": "BusinessProfile",
