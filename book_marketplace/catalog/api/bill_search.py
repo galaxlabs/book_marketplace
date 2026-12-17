@@ -168,6 +168,6 @@ def fill_count(profile_id, book_id, quantity):
     listed = frappe.db.exists("Business Catalog Item", {"business_profile": profile_id, "book": book_id})
     if not listed and frappe.db.get_value("Book", book_id, "publisher") != profile_id:
         from book_marketplace.catalog.api.catalog import add_to_catalog
-        add_to_catalog(profile_id, book_id)
+        add_to_catalog(profile_id, book_id, storage_place="Shop")
     from book_marketplace.stock_management.api.stock import set_catalog_quantity
     return set_catalog_quantity(profile_id, book_id, quantity)

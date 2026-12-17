@@ -15,6 +15,7 @@ FONTS = ("sans", "serif", "mono")
 LAYOUTS = ("classic", "centered", "band")
 LOGO_SIZES = ("small", "medium", "large")
 LOGO_POS = ("left", "right", "top", "none")
+PAPERS = ("A4", "A5", "Letter", "80mm", "58mm")
 
 LETTERHEAD = {
     "layout": "classic", "accent": "#0f766e", "font": "sans",
@@ -28,10 +29,20 @@ BILL = {
     "header_note": "", "show_rate": True, "show_amount_column": True,
     # counter bill columns: the general (list) price, the discount on it, and a description line
     "show_list_price": True, "show_discount": True, "show_description": False,
-    "terms": "", "show_bank": False, "bank_text": "",
+    "terms": "", "show_bank": False, "bank_text": "", "bank_ids": "",
     "signature_label": "دستخط / Signature", "show_stamp_box": True, "footer_text": "",
+    "paper": "A4",
 }
-DEFAULT = {"letterhead": LETTERHEAD, "bill": BILL}
+# quotation and proforma invoice: columns serial no., description, quantity, list price, amount;
+# a line with how many kinds of items and how many items in all; their own paper size
+QUOTE = {
+    "accent": "#0f766e", "font": "sans", "title_text": "", "header_note": "",
+    "show_serial": True, "show_details": True, "show_list_price": True, "show_amount": True,
+    "show_counts": True, "show_validity": True,
+    "terms": "", "show_bank": False, "bank_text": "", "bank_ids": "",
+    "signature_label": "دستخط / Signature", "show_stamp_box": True, "footer_text": "", "paper": "A4",
+}
+DEFAULT = {"letterhead": LETTERHEAD, "bill": BILL, "quotation": QUOTE, "proforma": QUOTE}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -55,6 +66,11 @@ def _clean_section(raw, base):
             out[k] = v if v in LOGO_SIZES else default
         elif k == "logo":
             out[k] = v if v in LOGO_POS else default
+        elif k == "paper":
+            out[k] = v if v in PAPERS else default
+        elif k == "bank_ids":
+            ids = [x.strip() for x in str(v or "").split(",") if x.strip()]
+            out[k] = ",".join(ids[:10])
         elif k in ("terms", "bank_text", "footer_text"):
             out[k] = str(v or "").strip()[:1000]
         else:
@@ -65,17 +81,34 @@ def _clean_section(raw, base):
 def clean(design):
     design = design if isinstance(design, dict) else {}
     return {"letterhead": _clean_section(design.get("letterhead"), LETTERHEAD),
-            "bill": _clean_section(design.get("bill"), BILL)}
+            "bill": _clean_section(design.get("bill"), BILL),
+            "quotation": _clean_section(design.get("quotation"), QUOTE),
+            "proforma": _clean_section(design.get("proforma"), QUOTE)}
+
+
+def _banks(profile_id, ids):
+    """The chosen saved bank accounts of this business (active ones), in the chosen order."""
+    names = [x for x in (ids or "").split(",") if x]
+    if not names:
+        return []
+    rows = frappe.get_all("BusinessBankAccount", filters={"business_profile": profile_id, "name": ["in", names], "is_active": 1},
+                          fields=["name", "bank_name", "account_title", "account_number", "iban", "branch_code"])
+    by = {r.name: r for r in rows}
+    return [by[n] for n in names if n in by]
 
 
 def design_of(profile_id):
-    """The saved design of a business (defaults when it has none). No owner check: prints show it to both parties."""
+    """The saved design of a business (defaults when it has none). No owner check: prints show it to both parties.
+    Each section also carries banks: the saved bank accounts the owner ticked, so nobody types them."""
     raw = frappe.db.get_value("BusinessProfile", profile_id, "print_design") if profile_id else None
     try:
         saved = json.loads(raw) if raw else None
     except ValueError:
         saved = None
-    return clean(saved)
+    out = clean(saved)
+    for key in ("bill", "quotation", "proforma"):
+        out[key]["banks"] = _banks(profile_id, out[key].get("bank_ids")) if profile_id else []
+    return out
 
 
 @frappe.whitelist()
@@ -91,16 +124,19 @@ def save_design(profile_id, design):
     _assert_profile_access(profile_id, "settings.manage")
     data = clean(frappe.parse_json(design) if isinstance(design, str) else design)
     frappe.db.set_value("BusinessProfile", profile_id, "print_design", json.dumps(data), update_modified=False)
-    return data
+    return design_of(profile_id)
 
 
 @frappe.whitelist()
 def presets():
     """Ready designs to start from. The owner changes any part afterwards."""
     return {
-        "classic": {"letterhead": {**LETTERHEAD, "layout": "classic", "accent": "#0f766e"}, "bill": {**BILL, "accent": "#0f766e"}},
+        "classic": {"letterhead": {**LETTERHEAD, "layout": "classic", "accent": "#0f766e"}, "bill": {**BILL, "accent": "#0f766e"},
+                    "quotation": {**QUOTE, "accent": "#0f766e"}, "proforma": {**QUOTE, "accent": "#0f766e"}},
         "centered": {"letterhead": {**LETTERHEAD, "layout": "centered", "logo": "top", "accent": "#7c3aed", "font": "serif"},
-                     "bill": {**BILL, "accent": "#7c3aed", "font": "serif"}},
+                     "bill": {**BILL, "accent": "#7c3aed", "font": "serif"},
+                     "quotation": {**QUOTE, "accent": "#7c3aed", "font": "serif"}, "proforma": {**QUOTE, "accent": "#7c3aed", "font": "serif"}},
         "band": {"letterhead": {**LETTERHEAD, "layout": "band", "logo": "left", "accent": "#1e3a8a"},
-                 "bill": {**BILL, "accent": "#1e3a8a", "show_stamp_box": True}},
+                 "bill": {**BILL, "accent": "#1e3a8a", "show_stamp_box": True},
+                 "quotation": {**QUOTE, "accent": "#1e3a8a"}, "proforma": {**QUOTE, "accent": "#1e3a8a"}},
     }

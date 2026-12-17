@@ -21,6 +21,7 @@ def _view(doc):
         "subtotal": flt(doc.subtotal), "total_amount": flt(doc.total_amount), "notes": doc.notes or "",
         "converted_order": doc.converted_order or "",
         "items": [{"book": i.book, "title": i.title or i.book, "quantity": cint(i.quantity), "rate": flt(i.rate),
+                   "list_price": flt(i.list_price or i.rate), "details": i.details or "",
                    "amount": flt(i.amount), "option": i.item_option or "", "label": i.option_label or ""} for i in doc.items],
     }
 
@@ -45,6 +46,7 @@ def save_quotation(seller, items, doc_kind="Quotation", customer_name=None, cust
             frappe.throw(_("Quantity must be at least 1."))
         rows.append({"book": it["book"], "title": it.get("title") or frappe.db.get_value("Book", it["book"], "title"),
                      "quantity": qty, "rate": flt(it.get("rate")),
+                     "list_price": flt(it.get("list") or it.get("rate")), "details": (it.get("details") or "")[:140] or None,
                      "item_option": it.get("option") or None, "option_label": it.get("label") or None})
     if not rows:
         frappe.throw(_("Add at least one book."))

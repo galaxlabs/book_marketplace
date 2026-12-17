@@ -8,7 +8,9 @@
   "book",
   "title",
   "quantity",
+  "details",
   "item_col",
+  "list_price",
   "rate",
   "amount",
   "item_option",
@@ -37,9 +39,19 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "details",
+   "fieldtype": "Data",
+   "label": "Details"
+  },
+  {
    "fieldname": "item_col",
    "fieldtype": "Column Break",
    "label": ""
+  },
+  {
+   "fieldname": "list_price",
+   "fieldtype": "Currency",
+   "label": "List price"
   },
   {
    "fieldname": "rate",
@@ -66,7 +78,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-17 12:00:00",
+ "modified": "2026-12-17 13:00:00",
  "modified_by": "Administrator",
  "module": "Trading",
  "name": "SalesQuotationItem",
