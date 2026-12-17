@@ -16,6 +16,10 @@ LAYOUTS = ("classic", "centered", "band")
 LOGO_SIZES = ("small", "medium", "large")
 LOGO_POS = ("left", "right", "top", "none")
 PAPERS = ("A4", "A5", "Letter", "80mm", "58mm")
+# how the business name is drawn (also a text logo when there is no picture), its size, and its place by the logo
+NAME_STYLES = ("plain", "monogram", "boxed", "underline", "pill", "stacked")
+NAME_SIZES = ("small", "medium", "large")
+NAME_POS = ("beside", "below")
 
 LETTERHEAD = {
     "layout": "classic", "accent": "#0f766e", "font": "sans",
@@ -23,6 +27,7 @@ LETTERHEAD = {
     "name_text": "", "tagline": "",
     "show_city": True, "show_address": True, "show_phone": True, "show_email": True, "show_ntn": True,
     "top_line": True, "bottom_line": True, "footer_text": "",
+    "show_name": True, "name_style": "plain", "name_size": "medium", "name_pos": "beside",
 }
 BILL = {
     "accent": "#0f766e", "font": "sans",
@@ -68,6 +73,12 @@ def _clean_section(raw, base):
             out[k] = v if v in LOGO_POS else default
         elif k == "paper":
             out[k] = v if v in PAPERS else default
+        elif k == "name_style":
+            out[k] = v if v in NAME_STYLES else default
+        elif k == "name_size":
+            out[k] = v if v in NAME_SIZES else default
+        elif k == "name_pos":
+            out[k] = v if v in NAME_POS else default
         elif k == "bank_ids":
             ids = [x.strip() for x in str(v or "").split(",") if x.strip()]
             out[k] = ",".join(ids[:10])
