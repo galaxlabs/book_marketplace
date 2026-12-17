@@ -17,19 +17,22 @@ def _net(list_price, pct):
     return round(flt(list_price) * (100 - flt(pct)) / 100)
 
 
-def _row(r, in_shop, q):
+def _row(r, in_shop, q, pubs=None):
     title = r.title or r.book
+    code = (r.get("article_code") or r.get("article_number") or "").strip()
     exact = q.casefold() in {
         (r.title or "").strip().casefold(), (r.title_ur or "").strip().casefold(),
-        (r.title_en or "").strip().casefold(), (r.get("article_code") or "").strip().casefold(),
+        (r.title_en or "").strip().casefold(), code.casefold(), (r.get("article_number") or "").strip().casefold(),
     }
     tracked = cint(r.get("tracked")) > 0
+    owner = r.get("owner_profile") or r.get("publisher")
     return {
         "book": r.book,
         "title": title,
         "title_ur": r.title_ur or "",
         "author": r.author or "",
-        "article_code": r.get("article_code") or "",
+        "article_code": code,
+        "publisher": (pubs or {}).get(owner, "") if owner else "",
         "isbn": r.isbn or "",
         "price": _net(r.get("selling_price") or r.set_mrp, r.get("discount_percent") or 0) if in_shop else _net(r.set_mrp, 0),
         "list_price": flt(r.get("selling_price") or r.set_mrp),
@@ -40,83 +43,122 @@ def _row(r, in_shop, q):
     }
 
 
+def publisher_scope(q):
+    """Businesses whose name is what was typed (or its first words), and the rest of the text.
+    «قدرت اللہ» -> that company's items; «قدرت اللہ 208» -> its items whose article or name starts with 208."""
+    words = q.split()
+    for k in range(len(words), 0, -1):
+        name = " ".join(words[:k])
+        if len(name) < 3:
+            break
+        pubs = frappe.get_all("BusinessProfile", filters={"business_name": ["like", f"%{name}%"]}, pluck="name", limit_page_length=10)
+        if pubs:
+            return pubs, " ".join(words[k:]), k == len(words)
+    return [], "", False
+
+
+def search_args(q, extra=None):
+    """Query values shared by the counter bill and quick add: text, codes, and a publisher scope."""
+    digits = re.sub(r"[\s-]", "", q)
+    pubs, rest, whole = publisher_scope(q)
+    args = {"q": q, "like": f"%{q}%", "pre": f"{q}%", "dpre": f"{digits}%",
+            "pubs": tuple(pubs) or ("-",), "rest": rest, "rlike": f"%{rest}%", "rpre": f"{rest}%", "haspub": 1 if pubs else 0,
+            "wholepub": 1 if whole else 0}
+    args.update(extra or {})
+    return args
+
+
+# a book matches by name, author, ISBN, barcode, its article number (start), or its publisher's name
+TEXT_MATCH = """(b.title like %(like)s or b.title_ur like %(like)s or b.title_en like %(like)s or b.author like %(like)s
+    or b.isbn like %(pre)s or replace(b.isbn, '-', '') like %(dpre)s or b.barcode like %(pre)s or b.article_number like %(pre)s {extra}
+    or (%(haspub)s = 1 and (b.owner_profile in %(pubs)s or b.publisher in %(pubs)s)
+        and (%(rest)s = '' or b.title like %(rlike)s or b.title_ur like %(rlike)s or b.article_number like %(rpre)s)))"""
+# exact name or article first; then a publisher's items when the whole text was its name; then names starting so
+ORDER = """order by (b.title=%(q)s or b.title_ur=%(q)s or b.title_en=%(q)s or b.article_number=%(q)s {exact_extra}) desc,
+    (%(wholepub)s = 1 and (b.owner_profile in %(pubs)s or b.publisher in %(pubs)s)) desc,
+    (b.title like %(pre)s or b.title_ur like %(pre)s or b.title_en like %(pre)s or b.article_number like %(pre)s {pre_extra}) desc,
+    b.article_number, b.title"""
+
+
+def publisher_names(rows):
+    owners = {r.get("owner_profile") or r.get("publisher") for r in rows} - {None, ""}
+    if not owners:
+        return {}
+    return dict(frappe.get_all("BusinessProfile", filters={"name": ["in", list(owners)]}, fields=["name", "business_name"], as_list=True))
+
+
 @frappe.whitelist()
 def bill_search(profile_id, q, limit=15):
-    """Items for the bill as the seller types. Own catalog (and a publisher's own books) first, exact names first;
-    then other books of the general catalogue, marked as not in the shop."""
+    """Items for the bill as the seller types. Own catalog (and a publisher's own books) first, exact names and
+    article numbers first; then other books of the general catalogue, marked as not in the shop.
+    Matches names, authors, ISBN, barcode, article numbers (from the start) and publisher names."""
     from book_marketplace.auth.api.auth import _assert_profile_access
     _assert_profile_access(profile_id, "sales.create")
     q = " ".join((q or "").split())
     if not q:
         return []
     limit = max(1, min(cint(limit) or 15, 30))
-    digits = re.sub(r"[\s-]", "", q)
-    args = {"p": profile_id, "q": q, "like": f"%{q}%", "pre": f"{q}%", "dpre": f"{digits}%", "lim": limit}
+    args = search_args(q, {"p": profile_id, "lim": limit})
+    cols = "b.name as book, b.title, b.title_ur, b.title_en, b.author, b.isbn, b.set_mrp, b.article_number, b.owner_profile, b.publisher"
     stock_cols = """
         (select sum(sl.quantity) from `tabStockLedger` sl where sl.business_profile=%(p)s and sl.book=b.name and sl.state='Available') as stock,
         (select count(*) from `tabStockLedger` sl where sl.business_profile=%(p)s and sl.book=b.name) as tracked"""
-    match = """(b.title like %(like)s or b.title_ur like %(like)s or b.title_en like %(like)s or b.author like %(like)s
-        or b.isbn like %(pre)s or replace(b.isbn, '-', '') like %(dpre)s or b.barcode like %(pre)s {extra})"""
-    order = """order by (b.title=%(q)s or b.title_ur=%(q)s or b.title_en=%(q)s {exact_extra}) desc,
-        (b.title like %(pre)s or b.title_ur like %(pre)s or b.title_en like %(pre)s {pre_extra}) desc, b.title"""
     own = frappe.db.sql(
-        f"""select b.name as book, b.title, b.title_ur, b.title_en, b.author, b.isbn, b.set_mrp,
-            ci.article_code, ci.selling_price, ci.discount_percent, {stock_cols}
+        f"""select {cols}, ci.article_code, ci.selling_price, ci.discount_percent, {stock_cols}
         from `tabBusiness Catalog Item` ci join `tabBook` b on b.name = ci.book
         where ci.business_profile=%(p)s and ci.is_active=1
-          and {match.format(extra="or ci.article_code like %(pre)s")}
-        {order.format(exact_extra="or ci.article_code=%(q)s", pre_extra="or ci.article_code like %(pre)s")}
+          and {TEXT_MATCH.format(extra="or ci.article_code like %(pre)s")}
+        {ORDER.format(exact_extra="or ci.article_code=%(q)s", pre_extra="or ci.article_code like %(pre)s")}
         limit %(lim)s""",
         args, as_dict=True,
     )
+    found = list(own)
     seen = {r.book for r in own}
-    rows = [_row(r, 1, q) for r in own]
     # a publisher sells its own visible books even when they are not catalog rows
-    if len(rows) < limit:
+    pub = []
+    if len(found) < limit:
         pub = frappe.db.sql(
-            f"""select b.name as book, b.title, b.title_ur, b.title_en, b.author, b.isbn, b.set_mrp,
-                b.discount_percent, {stock_cols}
+            f"""select {cols}, b.discount_percent, {stock_cols}
             from `tabBook` b
-            where b.publisher=%(p)s and b.global_visibility=1 and {match.format(extra="")}
-            {order.format(exact_extra="", pre_extra="")}
+            where b.publisher=%(p)s and b.global_visibility=1 and {TEXT_MATCH.format(extra="")}
+            {ORDER.format(exact_extra="", pre_extra="")}
             limit %(lim)s""",
             args, as_dict=True,
         )
-        for r in pub:
-            if r.book not in seen and len(rows) < limit:
-                seen.add(r.book)
-                rows.append(_row(r, 1, q))
-    # then the general catalogue (two letters at least, so one key press does not scan everything).
-    # Only names here (codes belong to shops), and the same title by the same author from several
-    # publishers comes once, with the number of editions.
-    if len(rows) < limit and len(q) >= 2:
+        pub = [r for r in pub if r.book not in seen]
+        seen.update(r.book for r in pub)
+    # then the general catalogue (two letters at least, so one key press does not scan everything)
+    rest = []
+    if len(found) + len(pub) < limit and len(q) >= 2:
         rest = frappe.db.sql(
-            """select b.name as book, b.title, b.title_ur, b.title_en, b.author, b.isbn, b.set_mrp
+            f"""select {cols}
             from `tabBook` b
-            where b.global_visibility=1
-              and (b.title like %(like)s or b.title_ur like %(like)s or b.title_en like %(like)s or b.author like %(like)s)
-            order by (b.title=%(q)s or b.title_ur=%(q)s or b.title_en=%(q)s) desc,
-              (b.title like %(pre)s or b.title_ur like %(pre)s) desc, b.title
+            where b.global_visibility=1 and {TEXT_MATCH.format(extra="")}
+            {ORDER.format(exact_extra="", pre_extra="")}
             limit 60""",
             args, as_dict=True,
         )
-        groups = {}
-        for r in rest:
-            if r.book in seen:
-                continue
-            key = ((r.title or "").strip().casefold(), (r.author or "").strip().casefold())
-            g = groups.get(key)
-            if g is None:
-                groups[key] = g = _row(r, 0, q)
-                g["editions"] = 0
-            g["editions"] += 1
-            if not g["price"] and r.set_mrp:  # keep an edition that has a price
-                g.update({"book": r.book, "price": _net(r.set_mrp, 0), "list_price": flt(r.set_mrp)})
-        for g in groups.values():
-            if len(rows) >= limit:
-                break
-            rows.append(g)
-    # exact names first, own shop before the general catalogue
+        rest = [r for r in rest if r.book not in seen]
+    names = publisher_names(found + pub + rest)
+    rows = [_row(r, 1, q, names) for r in found] + [_row(r, 1, q, names) for r in pub]
+    rows = rows[:limit]
+    # general catalogue: the same title by the same author from several publishers comes once (with the number
+    # of editions); items with an article number are separate articles and stay on their own rows
+    groups = {}
+    for r in rest:
+        key = r.book if (r.article_number or "").strip() else ((r.title or "").strip().casefold(), (r.author or "").strip().casefold())
+        g = groups.get(key)
+        if g is None:
+            groups[key] = g = _row(r, 0, q, names)
+            g["editions"] = 0
+        g["editions"] += 1
+        if not g["price"] and r.set_mrp:  # keep an edition that has a price
+            g.update({"book": r.book, "price": _net(r.set_mrp, 0), "list_price": flt(r.set_mrp)})
+    for g in groups.values():
+        if len(rows) >= limit:
+            break
+        rows.append(g)
+    # exact names / articles first, own shop before the general catalogue
     rows.sort(key=lambda x: (not x["exact"], not x["in_shop"]))
     return rows
 

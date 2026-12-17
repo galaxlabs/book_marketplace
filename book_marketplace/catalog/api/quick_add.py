@@ -33,26 +33,28 @@ def _rows(profile_id, books, q=""):
         owner = b.owner_profile or b.publisher
         out.append({
             "book": b.book, "title": b.title, "author": b.author or "", "isbn": b.isbn or "",
+            "article_number": b.get("article_number") or "",
             "publisher": pubs.get(owner, "") if owner else "", "price": b.set_mrp or 0,
             "in_shop": b.book in listed or b.publisher == profile_id,
             "my_qty": cint(qty[b.book]) if b.book in qty else None,
-            "exact": bool(qn) and qn in {(b.title or "").strip().casefold(), (b.title_ur or "").strip().casefold(), (b.title_en or "").strip().casefold()},
+            "exact": bool(qn) and qn in {(b.title or "").strip().casefold(), (b.title_ur or "").strip().casefold(), (b.title_en or "").strip().casefold(),
+                                    (b.get("article_number") or "").strip().casefold()},
         })
     return out
 
 
 def _search(q, limit):
+    """Same matching as the counter bill: names, authors, ISBN, article numbers and publisher names."""
+    from book_marketplace.catalog.api.bill_search import ORDER, TEXT_MATCH, search_args
     q = " ".join((q or "").split())
-    digits = re.sub(r"[\s-]", "", q)
     return frappe.db.sql(
-        """select b.name as book, b.title, b.title_ur, b.title_en, b.author, b.isbn, b.set_mrp, b.publisher, b.owner_profile
+        f"""select b.name as book, b.title, b.title_ur, b.title_en, b.author, b.isbn, b.set_mrp, b.publisher, b.owner_profile,
+            b.article_number
         from `tabBook` b
-        where b.global_visibility=1 and (b.title like %(like)s or b.title_ur like %(like)s or b.title_en like %(like)s
-              or b.author like %(like)s or b.isbn like %(pre)s or replace(b.isbn, '-', '') like %(dpre)s)
-        order by (b.title=%(q)s or b.title_ur=%(q)s or b.title_en=%(q)s) desc,
-                 (b.title like %(pre)s or b.title_ur like %(pre)s) desc, b.title
+        where b.global_visibility=1 and {TEXT_MATCH.format(extra="")}
+        {ORDER.format(exact_extra="", pre_extra="")}
         limit %(lim)s""",
-        {"q": q, "like": f"%{q}%", "pre": f"{q}%", "dpre": f"{digits}%", "lim": limit}, as_dict=True,
+        search_args(q, {"lim": limit}), as_dict=True,
     )
 
 
