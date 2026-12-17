@@ -20,6 +20,12 @@ PAPERS = ("A4", "A5", "Letter", "80mm", "58mm")
 NAME_STYLES = ("plain", "monogram", "boxed", "underline", "pill", "stacked")
 NAME_SIZES = ("small", "medium", "large")
 NAME_POS = ("beside", "below")
+# the document block (title, number, date, customer): where it sits, how it is framed, how big
+DOC_POS = ("side", "below")
+DOC_STYLES = ("plain", "boxed", "filled")
+# the columns of a bill / quotation, in the order the owner arranged them
+COLUMNS = ("serial", "desc", "qty", "price", "rate", "disc", "amount")
+COL_ORDER = ",".join(COLUMNS)
 
 LETTERHEAD = {
     "layout": "classic", "accent": "#0f766e", "font": "sans",
@@ -28,12 +34,14 @@ LETTERHEAD = {
     "show_city": True, "show_address": True, "show_phone": True, "show_email": True, "show_ntn": True,
     "top_line": True, "bottom_line": True, "footer_text": "",
     "show_name": True, "name_style": "plain", "name_size": "medium", "name_pos": "beside",
+    "doc_pos": "side", "doc_style": "plain", "doc_size": "medium",
 }
 BILL = {
     "accent": "#0f766e", "font": "sans",
     "header_note": "", "show_rate": True, "show_amount_column": True,
     # counter bill columns: the general (list) price, the discount on it, and a description line
     "show_list_price": True, "show_discount": True, "show_description": False,
+    "show_serial": True, "show_counts": True, "col_order": COL_ORDER,
     "terms": "", "show_bank": False, "bank_text": "", "bank_ids": "",
     "signature_label": "دستخط / Signature", "show_stamp_box": True, "footer_text": "",
     "paper": "A4",
@@ -43,6 +51,7 @@ BILL = {
 QUOTE = {
     "accent": "#0f766e", "font": "sans", "title_text": "", "header_note": "",
     "show_serial": True, "show_details": True, "show_list_price": True, "show_amount": True,
+    "show_rate": False, "show_discount": False, "col_order": COL_ORDER,
     "show_counts": True, "show_validity": True,
     "terms": "", "show_bank": False, "bank_text": "", "bank_ids": "",
     "signature_label": "دستخط / Signature", "show_stamp_box": True, "footer_text": "", "paper": "A4",
@@ -79,6 +88,16 @@ def _clean_section(raw, base):
             out[k] = v if v in NAME_SIZES else default
         elif k == "name_pos":
             out[k] = v if v in NAME_POS else default
+        elif k == "doc_pos":
+            out[k] = v if v in DOC_POS else default
+        elif k == "doc_style":
+            out[k] = v if v in DOC_STYLES else default
+        elif k == "doc_size":
+            out[k] = v if v in NAME_SIZES else default
+        elif k == "col_order":
+            keys = [x.strip() for x in str(v or "").split(",") if x.strip() in COLUMNS]
+            keys = list(dict.fromkeys(keys))
+            out[k] = ",".join(keys + [c for c in COLUMNS if c not in keys])
         elif k == "bank_ids":
             ids = [x.strip() for x in str(v or "").split(",") if x.strip()]
             out[k] = ",".join(ids[:10])
