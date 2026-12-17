@@ -96,8 +96,10 @@ def _tracked_quantity(seller, book):
 
 @frappe.whitelist()
 def create_sale(seller, items, customer_name=None, customer_phone=None, payment_status="Paid",
-                 discount_percent=0, discount_amount=0):
-    """A sale over the counter or to a customer without an account. Checks and reduces the shop's stock."""
+                 discount_percent=0, discount_amount=0, auto_stock=0):
+    """A sale over the counter or to a customer without an account. Checks and reduces the shop's stock.
+    auto_stock=1 (the counter bill): when fewer copies are recorded than sold, the missing copies are first added
+    («Added at billing, count later») and then sold, so the bill is never stopped; the seller counts them later."""
     from book_marketplace.auth.api.auth import _assert_profile_owner
     from book_marketplace.auth.api.auth import _assert_profile_access
     _assert_profile_access(seller, "sales.create")
@@ -125,7 +127,7 @@ def create_sale(seller, items, customer_name=None, customer_phone=None, payment_
         elif sells_options:
             frappe.throw(_("Choose the size / colour of {0}.").format(frappe.db.get_value("Book", it["book"], "title")))
         ledger, have = _tracked_quantity(seller, it["book"])
-        if ledger is not None and qty > have:
+        if ledger is not None and qty > have and not frappe.utils.cint(auto_stock):
             title = frappe.db.get_value("Book", it["book"], "title")
             frappe.throw(_("Not enough copies of {0}: you have {1}.").format(title, have))
         plan.append((it, qty, ledger, have))
@@ -147,13 +149,22 @@ def create_sale(seller, items, customer_name=None, customer_phone=None, payment_
     })
     doc.insert(ignore_permissions=True)
     # the same item in two sizes is two lines: the shop stock goes down by each line in turn
+    from book_marketplace.stock_management import movement
+    added, uncounted = [], []
     for it, qty, ledger, have in plan:
         if it.get("option"):
             io.take(it["book"], it["option"], qty)
         if ledger is not None:
-            from book_marketplace.stock_management import movement
+            cur = frappe.db.sql("select quantity from `tabStockLedger` where name=%s for update", ledger)
+            now_have = int(cur[0][0] or 0) if cur else 0
+            if qty > now_have:
+                movement.change_qty(ledger, qty - now_have, "bill_in", "Order", doc.name)
+                added.append({"book": it["book"], "qty": qty - now_have})
             movement.change_qty(ledger, -qty, "sold", "Order", doc.name)
-    return {"name": doc.name, "total_amount": doc.total_amount, "status": doc.status}
+        elif not it.get("option"):
+            uncounted.append({"book": it["book"], "qty": qty})
+    return {"name": doc.name, "total_amount": doc.total_amount, "status": doc.status,
+            "added_at_billing": added, "uncounted": uncounted}
 
 
 @frappe.whitelist()

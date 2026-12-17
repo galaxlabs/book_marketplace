@@ -17,6 +17,8 @@ REASONS = {
     "manual": ("Quantity set by hand", None),
     "transfer_in": ("Transfer in", "In"),
     "transfer_out": ("Transfer out", "Out"),
+    # a bill for more copies than were recorded: the missing copies come in first, then go out as sold
+    "bill_in": ("Added at billing, count later", "In"),
 }
 
 

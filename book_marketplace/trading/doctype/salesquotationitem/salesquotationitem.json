@@ -1,0 +1,79 @@
+{
+ "actions": [],
+ "creation": "2026-12-17 12:00:00",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "book",
+  "title",
+  "quantity",
+  "item_col",
+  "rate",
+  "amount",
+  "item_option",
+  "option_label"
+ ],
+ "fields": [
+  {
+   "fieldname": "book",
+   "fieldtype": "Link",
+   "label": "Book",
+   "options": "Book",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "quantity",
+   "fieldtype": "Int",
+   "label": "Quantity",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "item_col",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "rate",
+   "fieldtype": "Currency",
+   "label": "Rate",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "label": "Amount",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "item_option",
+   "fieldtype": "Data",
+   "label": "Size / colour choice"
+  },
+  {
+   "fieldname": "option_label",
+   "fieldtype": "Data",
+   "label": "Choice label"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-17 12:00:00",
+ "modified_by": "Administrator",
+ "module": "Trading",
+ "name": "SalesQuotationItem",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "track_changes": 0,
+ "istable": 1,
+ "autoname": "hash"
+}

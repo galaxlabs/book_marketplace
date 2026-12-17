@@ -26,6 +26,8 @@ LETTERHEAD = {
 BILL = {
     "accent": "#0f766e", "font": "sans",
     "header_note": "", "show_rate": True, "show_amount_column": True,
+    # counter bill columns: the general (list) price, the discount on it, and a description line
+    "show_list_price": True, "show_discount": True, "show_description": False,
     "terms": "", "show_bank": False, "bank_text": "",
     "signature_label": "دستخط / Signature", "show_stamp_box": True, "footer_text": "",
 }
