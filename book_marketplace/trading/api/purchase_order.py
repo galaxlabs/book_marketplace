@@ -606,15 +606,32 @@ def expire_stale_receipts():
     )
     buyers = set()
     from book_marketplace.trading.api.notifications import notify
+    done = 0
     for n in names:
-        doc = frappe.get_doc("Purchase Order Request", n)
-        doc.status = "Expired"
-        doc.save(ignore_permissions=True)
-        buyers.add(doc.buyer_profile)
+        # One broken order (for example a deleted shop or book in an old test
+        # order) must not stop the others from expiring.
+        frappe.db.savepoint("expire_po")
+        try:
+            doc = frappe.get_doc("Purchase Order Request", n)
+            doc.status = "Expired"
+            try:
+                doc.save(ignore_permissions=True)
+            except frappe.LinkValidationError:
+                # Its links point to records that no longer exist: change only the status.
+                frappe.db.rollback(save_point="expire_po")
+                frappe.db.set_value("Purchase Order Request", n, "status", "Expired")
+            done += 1
+        except Exception:
+            frappe.db.rollback(save_point="expire_po")
+            frappe.log_error(frappe.get_traceback(), f"expire_stale_receipts: {n}")
+            continue
         for side in (doc.buyer_profile, doc.seller_profile):
-            notify(side, _("Order expired: {0}").format(doc.name),
-                   _("The receipt was not agreed within 14 days. No stock or khata change was made."),
-                   "/purchase-orders", kind="expiry")
+            if side and frappe.db.exists("BusinessProfile", side):
+                if side == doc.buyer_profile:
+                    buyers.add(side)
+                notify(side, _("Order expired: {0}").format(doc.name),
+                       _("The receipt was not agreed within 14 days. No stock or khata change was made."),
+                       "/purchase-orders", kind="expiry")
     for b in buyers:
         policy.after_receipt(b)
-    return len(names)
+    return done
