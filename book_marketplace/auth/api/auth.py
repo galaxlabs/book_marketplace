@@ -100,6 +100,8 @@ def login_with_token(usr, pwd, device_name=None, purpose=None):
 
 def _ensure_default_bookseller(user_name):
     """A seller who signs in to the business panel without a shop profile gets the default bookseller profile now."""
+    if user_name == "Administrator" or "System Manager" in frappe.get_roles(user_name):
+        return
     if frappe.db.exists("BusinessProfile", {"user": user_name}):
         return
     full_name = frappe.db.get_value("User", user_name, "full_name") or ""
