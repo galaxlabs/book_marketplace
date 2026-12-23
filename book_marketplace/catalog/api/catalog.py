@@ -1550,16 +1550,18 @@ def search_stores(text=None, city=None, profile_type=None, limit=1000, offset=0)
         limit_page_length=1000,
     )
     out = []
-    needle = (text or "").strip().lower()
+    # Arabic and Urdu spelling find the same shop: الفكر = الفکر, مكتبة = مکتبہ
+    needle = _normalize_search_text(text).lower()
     for s in stores:
-        profile = frappe.db.get_value("BusinessProfile", s.business_profile, ["business_name", "profile_type", "website"], as_dict=True)
+        profile = frappe.db.get_value("BusinessProfile", s.business_profile, ["business_name", "business_name_local", "profile_type", "website"], as_dict=True)
         s.business_name = profile.business_name if profile else ""
         s.profile_type = profile.profile_type if profile else ""
         s.store_url = f"/store/{s.slug}"
         s.province_name = frappe.db.get_value("Pakistan Location", s.province, "location_name") if s.province else ""
         if profile_type and s.profile_type != profile_type:
             continue
-        if needle and needle not in (s.store_name or "").lower() and needle not in (s.business_name or "").lower() and needle not in (s.slug or "").lower() and needle not in ((profile.website if profile else "") or "").lower():
+        if needle and not any(needle in _normalize_search_text(v).lower() for v in (
+                s.store_name, s.business_name, s.slug, profile and profile.business_name_local, profile and profile.website)):
             continue
         # Card details: the shop's logo, its book count and contact details (same count as the shop page).
         s.logo = frappe.db.get_value("BusinessProfile", s.business_profile, "logo") or ""

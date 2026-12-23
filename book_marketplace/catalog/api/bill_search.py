@@ -43,6 +43,14 @@ def _row(r, in_shop, q, pubs=None):
     }
 
 
+def business_name_filters(text):
+    """or_filters for a business name typed in Arabic or Urdu spelling (الفكر = الفکر); the Urdu name is in business_name_local."""
+    from book_marketplace.catalog.api.catalog import _normalize_search_text
+
+    return [[f, "like", f"%{t}%"] for t in dict.fromkeys((text, _normalize_search_text(text))) if t
+            for f in ("business_name", "business_name_local")]
+
+
 def publisher_scope(q):
     """Businesses whose name is what was typed (or its first words), and the rest of the text.
     «قدرت اللہ» -> that company's items; «قدرت اللہ 208» -> its items whose article or name starts with 208."""
@@ -51,7 +59,7 @@ def publisher_scope(q):
         name = " ".join(words[:k])
         if len(name) < 3:
             break
-        pubs = frappe.get_all("BusinessProfile", filters={"business_name": ["like", f"%{name}%"]}, pluck="name", limit_page_length=10)
+        pubs = frappe.get_all("BusinessProfile", or_filters=business_name_filters(name), pluck="name", limit_page_length=10)
         if pubs:
             return pubs, " ".join(words[k:]), k == len(words)
     return [], "", False

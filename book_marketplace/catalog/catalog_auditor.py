@@ -6,7 +6,7 @@ Skills:
 3. Quran attribute extraction: مترجم قرآن/معرّیٰ قرآن, حمائل / حافظی, تجویدی قرآن, الگ پارہ, پنج پارہ, سیپارہ سیٹ, سورت, پنج سورہ, قاعدہ, قرآنی سطریں
 4. Standardized Naming Rule (`_normalize_book_title`): clean Urdu/Arabic chars, split bilingual `EN | UR`, strip `{#SKU}` noise, standardize Quran titles + `(article_number)`
 5. Multi-axis Book Classification (Book Type, Subject, Department, Title Type) across 690 Book Categories
-6. Language verification & Business Catalog Item linking
+6. Language and letter forms by fixed rules (`book_language.py`; standard: ref/CATALOG-AUDITOR-STANDARD.md) & Business Catalog Item linking
 7. Gemini 2.5 Flash (`gemini_api_key` in site_config.json) for ambiguous books (capped at 15 LLM calls/run)
 """
 import hashlib
@@ -205,9 +205,8 @@ def _translate_titles_batch(rows):
 
 def _normalize_book_title(r):
     """Enforce Naming Rule: clean Arabic/Urdu letters, strip {#code} noise, split EN | UR."""
+    # letter forms are settled in book_language.audit_book: Arabic books keep ي ك ة
     t = re.sub(r"\s+", " ", (r.get("title") or "").strip())
-    for a, b in (("ي", "ی"), ("ك", "ک"), ("ة", "ہ")):
-        t = t.replace(a, b)
     t_clean = re.sub(r"\s*\{#\d+\}", "", t).strip()
     updates = {}
     if t_clean and t_clean != r.get("title"):
@@ -348,7 +347,7 @@ def _audit_one(r, valid_attrs, valid_cats, valid_types, llm_budget):
             if res:
                 if res.get("book_type") in valid_cats:
                     matched_cats.append(res["book_type"])
-                if res.get("language") in ("Urdu", "English", "Arabic", "Persian", "Pashto", "Sindhi"):
+                if not r.get("language") and res.get("language") in ("Urdu", "English", "Arabic", "Pashto", "Sindhi"):
                     frappe.db.set_value("Book", r["name"], "language", res["language"], update_modified=False)
                     changed = True
         if matched_cats:
@@ -408,19 +407,32 @@ def run_catalog_audit(batch_size=BATCH_SIZE):
     if offset >= total_books:
         offset = 0
 
+    from book_marketplace.catalog.book_language import (
+        arabic_publishers, ask_gemini, audit_book, code_columns, iran_publishers, open_reviews, write_log)
+
     rows = frappe.db.sql(
-        "SELECT name, title, title_en, title_ur, publisher, item_world, set_mrp, article_number, dimensions, description "
+        "SELECT name, title, title_en, title_ur, publisher, item_world, set_mrp, article_number, dimensions, description, "
+        "language" + code_columns() + " "
         "FROM `tabBook` ORDER BY creation ASC LIMIT %s OFFSET %s",
         (int(batch_size), offset),
         as_dict=True,
     )
     llm_budget = MAX_LLM_PER_RUN if (frappe.conf or {}).get("gemini_api_key") else 0
 
+    publishers, iran = arabic_publishers(), iran_publishers()
+    options = set((frappe.get_meta("Book").get_field("language").options or "").split("\n"))
+    lang_log = []
     fixed = 0
     for r in rows:
+        lang_chg = audit_book(r, publishers, options, lang_log, iran)
         chg, llm_budget = _audit_one(r, valid_attrs, valid_cats, valid_types, llm_budget)
-        if chg:
+        if chg or lang_chg:
             fixed += 1
+    # the undo log is written before the commit, so no change is ever saved without its old value
+    lang_done = write_log(lang_log)
+    frappe.db.commit()  # no book stays locked while Gemini is asked
+    if llm_budget > 0:
+        lang_done = {**write_log(ask_gemini(open_reviews(), options)), "language_by_rules": lang_done["language_fixed"]}
 
     bilingual_done = _translate_titles_batch(rows)
     fixed += bilingual_done
@@ -438,6 +450,7 @@ def run_catalog_audit(batch_size=BATCH_SIZE):
         "fixed": fixed,
         "suggestions_reviewed": sug_done,
         "bilingual_translated": bilingual_done,
+        **lang_done,
         "next_offset": next_offset,
         "duration_s": round(time.monotonic() - t0, 2),
     }

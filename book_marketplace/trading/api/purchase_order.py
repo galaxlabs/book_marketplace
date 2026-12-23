@@ -245,8 +245,9 @@ def find_sellers(text=""):
     if frappe.session.user == "Guest":
         frappe.throw(_("Please log in."), frappe.AuthenticationError)
     t = (text or "").strip()
-    filters = {"business_name": ["like", f"%{t}%"]} if t else {}
-    rows = frappe.get_all("BusinessProfile", filters=filters,
+    from book_marketplace.catalog.api.bill_search import business_name_filters
+
+    rows = frappe.get_all("BusinessProfile", or_filters=business_name_filters(t) if t else None,
                           fields=["name", "business_name", "profile_type", "city"],
                           order_by="business_name asc", limit_page_length=1000)
     return [{"business_profile": r.name, "business_name": r.business_name, "profile_type": r.profile_type,

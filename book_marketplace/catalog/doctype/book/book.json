@@ -193,7 +193,7 @@
    "fieldname": "language",
    "fieldtype": "Select",
    "label": "Language",
-   "options": "Urdu\nArabic\nEnglish\nFrench\nSpanish\nTurkish\nPashto\nGerman\nBengali\nHindi\nRoman Urdu\nSindhi\nPunjabi\nBalochi\nOther"
+   "options": "Urdu\nArabic\nEnglish\nPersian\nFrench\nSpanish\nTurkish\nPashto\nGerman\nBengali\nHindi\nRoman Urdu\nSindhi\nPunjabi\nBalochi\nOther"
   },
   {
    "fieldname": "languages",
@@ -532,7 +532,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-11 18:02:41.719140",
+ "modified": "2026-12-24 00:15:00.000000",
  "modified_by": "Administrator",
  "module": "Catalog",
  "name": "Book",
