@@ -232,13 +232,13 @@ def checkout_for(buyer, client_id, items, choices=None, payment_mode="online", d
     return {"ok": True, "basket": basket.name, "grand_total": grand, "reserved_until": str(deadline), "orders": orders}
 
 
-@frappe.whitelist(allow_guest=True)
 def _shown_have(o):
     """The copies a buyer may see: None when the shop hides its stock number."""
     from book_marketplace.stock_management.stock_privacy import public_qty
     return public_qty(o["seller"], o["have"])
 
 
+@frappe.whitelist(allow_guest=True)
 def book_offers(book):
     """The shops that have this book in stock, each with its own price (lowest first). The book page shows
     these prices; checkout uses the same rule, so what the page shows is what the cart charges.
