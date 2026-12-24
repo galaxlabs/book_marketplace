@@ -14,7 +14,8 @@
   "notes",
   "option_col",
   "item_option",
-  "option_label"
+  "option_label",
+  "service_title"
  ],
  "fields": [
   {
@@ -22,7 +23,6 @@
    "fieldtype": "Link",
    "label": "Book",
    "options": "Book",
-   "reqd": 1,
    "in_list_view": 1
   },
   {
@@ -75,12 +75,19 @@
    "label": "Option (size, colour ...)",
    "in_list_view": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "service_title",
+   "fieldtype": "Data",
+   "label": "Service",
+   "read_only": 1,
+   "description": "Set when the line is a service (binding ...), not a book"
   }
  ],
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-07-15 00:00:00",
+ "modified": "2026-12-24 18:00:00",
  "modified_by": "Administrator",
  "module": "Trading",
  "name": "InternalOrderItem",

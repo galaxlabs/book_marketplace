@@ -105,8 +105,10 @@ def create_sale(seller, items, customer_name=None, customer_phone=None, payment_
     _assert_profile_access(seller, "sales.create")
     if isinstance(items, str):
         items = frappe.parse_json(items)
+    from book_marketplace.trading.api.shop_services import bill_lines
+    services = bill_lines(items)
     items = [it for it in (items or []) if it.get("book")]
-    if not items:
+    if not items and not services:
         frappe.throw(_("Add at least one book."))
     from book_marketplace.catalog.api import item_options as io
     plan = []
@@ -145,6 +147,11 @@ def create_sale(seller, items, customer_name=None, customer_phone=None, payment_
             {"book": it["book"], "quantity": qty, "rate": float(it.get("rate") or 0),
              "item_option": it.get("option") or None, "option_label": it["_label"] or None}
             for it, qty, _l, _h in plan
+        ] + [
+            # a service (binding ...) has no stock; the mark in item_option keeps it out of the stock count list
+            {"service_title": s["title"], "quantity": s["quantity"], "rate": s["rate"], "item_option": "service",
+             "option_label": s["label"] or None, "notes": s["details"] or None}
+            for s in services
         ],
     })
     doc.insert(ignore_permissions=True)

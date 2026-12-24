@@ -1,0 +1,116 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-24 18:00:00",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "business_profile",
+  "service_type",
+  "service_title",
+  "col_1",
+  "unit",
+  "is_active",
+  "show_on_store",
+  "rates_section",
+  "rates",
+  "note_section",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "business_profile",
+   "fieldtype": "Link",
+   "label": "Business / کاروبار",
+   "options": "BusinessProfile",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "service_type",
+   "fieldtype": "Select",
+   "label": "Kind / قسم",
+   "options": "Binding\nRepair\nLamination\nPrinting\nPhotocopy\nOther",
+   "default": "Binding",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "service_title",
+   "fieldtype": "Data",
+   "label": "Name / نام",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "col_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "unit",
+   "fieldtype": "Data",
+   "label": "Charged for / حساب",
+   "length": 60,
+   "description": "For example: one book, one page, one volume"
+  },
+  {
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "Active / جاری",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "show_on_store",
+   "fieldtype": "Check",
+   "label": "Show on the store / اسٹور پر دکھائیں",
+   "default": "1"
+  },
+  {
+   "fieldname": "rates_section",
+   "fieldtype": "Section Break",
+   "label": "Prices by size / سائز کے حساب سے قیمتیں"
+  },
+  {
+   "fieldname": "rates",
+   "fieldtype": "Table",
+   "label": "Prices / قیمتیں",
+   "options": "Shop Service Rate"
+  },
+  {
+   "fieldname": "note_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Note / نوٹ"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-24 18:00:00",
+ "modified_by": "Administrator",
+ "module": "Trading",
+ "name": "Shop Service",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "title_field": "service_title"
+}

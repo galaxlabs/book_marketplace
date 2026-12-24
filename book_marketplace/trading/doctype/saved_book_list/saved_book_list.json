@@ -1,0 +1,99 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-24 18:00:00",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "business_profile",
+  "list_name",
+  "book_count",
+  "col_1",
+  "heading",
+  "layout",
+  "show_price",
+  "items_section",
+  "items"
+ ],
+ "fields": [
+  {
+   "fieldname": "business_profile",
+   "fieldtype": "Link",
+   "label": "Business / کاروبار",
+   "options": "BusinessProfile",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "list_name",
+   "fieldtype": "Data",
+   "label": "Name / نام",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "book_count",
+   "fieldtype": "Int",
+   "label": "Books / کتابیں",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "col_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "heading",
+   "fieldtype": "Data",
+   "label": "Printed heading / عنوان"
+  },
+  {
+   "fieldname": "layout",
+   "fieldtype": "Data",
+   "label": "Print layout / شیٹ",
+   "length": 40
+  },
+  {
+   "fieldname": "show_price",
+   "fieldtype": "Check",
+   "label": "Print the price / قیمت چھاپیں"
+  },
+  {
+   "fieldname": "items_section",
+   "fieldtype": "Section Break",
+   "label": "Books / کتابیں"
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Books / کتابیں",
+   "options": "Saved Book List Item"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-24 18:00:00",
+ "modified_by": "Administrator",
+ "module": "Trading",
+ "name": "Saved Book List",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "title_field": "list_name"
+}
