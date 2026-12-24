@@ -206,36 +206,21 @@ def seller_catalog(seller_profile, buyer_profile=None, available_only=0):
     if frappe.session.user == "Guest":
         frappe.throw(_("Please log in."), frappe.AuthenticationError)
     rows = _seller_books(seller_profile)
+    from book_marketplace.trading.api.seller_list import on_hand_of
+    mine = on_hand_of(buyer_profile)
     for r in rows:
-        r["on_hand"] = _on_hand(buyer_profile, r["book"])
+        r["on_hand"] = mine.get(r["book"], 0)
     if int(available_only or 0):
-        rows = [r for r in rows if _on_hand(seller_profile, r["book"]) > 0]
+        theirs = on_hand_of(seller_profile)
+        rows = [r for r in rows if theirs.get(r["book"], 0) > 0]
     rows.sort(key=lambda x: (x["on_hand"] <= 0, (x["title"] or "").lower()))
     return rows
 
 
 def _seller_books(seller_profile):
     """Each row: title, author, MRP, the discount rate that applies, the net price, and the estimate basis."""
-    listed = {r.book for r in frappe.get_all(
-        "Business Catalog Item", filters={"business_profile": seller_profile, "is_active": 1},
-        fields=["book"], limit_page_length=0)}
-    published = {b.name: b for b in frappe.get_all("Book", filters={"publisher": seller_profile},
-                                                   fields=["name", "title", "author"], limit_page_length=0)}
-    names = set(published) | listed
-    out = []
-    for name in names:
-        b = published.get(name) or frappe.db.get_value("Book", name, ["name", "title", "author"], as_dict=True)
-        if not b:
-            continue
-        mrp, disc, net = _price_info(seller_profile, name)
-        row = {"book": name, "title": b.title, "author": b.author, "mrp": mrp,
-               "discount_percent": disc, "price": net, "discount_amount": round(mrp - net, 2)}
-        from book_marketplace.catalog.api import item_options as io
-        if io.owner_of(name) == seller_profile and io.has_options(name):
-            row["options"] = [{**o, "net_price": round((o["price"] or mrp) * (1 - flt(disc) / 100), 2)}
-                              for o in io.options_of(name)]
-        out.append(row)
-    return sorted(out, key=lambda x: (x["title"] or "").lower())
+    from book_marketplace.trading.api.seller_list import seller_books
+    return seller_books(seller_profile)
 
 
 @frappe.whitelist()
