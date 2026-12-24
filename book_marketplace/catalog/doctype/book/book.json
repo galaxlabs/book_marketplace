@@ -158,13 +158,15 @@
    "description": "ISBN-10 or ISBN-13",
    "fieldname": "isbn",
    "fieldtype": "Data",
-   "label": "ISBN"
+   "label": "ISBN",
+   "search_index": 1
   },
   {
    "description": "Internal SKU or scannable barcode identifier",
    "fieldname": "barcode",
    "fieldtype": "Data",
-   "label": "Barcode / SKU"
+   "label": "Barcode / SKU",
+   "search_index": 1
   },
   {
    "fieldname": "article_number",
